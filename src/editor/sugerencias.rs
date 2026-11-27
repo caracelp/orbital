@@ -40,15 +40,26 @@ impl Editor {
             .then(|| code::icon_query_at_cursor(&i.buffer))
             .flatten();
         let is_icon = icon_query.is_some();
+        let template_query = (link_query.is_none()
+            && tag_query.is_none()
+            && marker_query.is_none()
+            && relation_query.is_none()
+            && icon_query.is_none()
+            && i.format.get() == Format::Md)
+            .then(|| code::template_query_at_cursor(&i.buffer))
+            .flatten();
+        let is_template = template_query.is_some();
         let query_info = link_query
             .or(tag_query)
             .or(marker_query)
             .or(relation_query)
-            .or(icon_query);
+            .or(icon_query)
+            .or(template_query);
         i.completion_is_tag.set(is_tag);
         i.completion_is_marker.set(is_marker);
         i.completion_is_relation.set(is_relation);
         i.completion_is_icon.set(is_icon);
+        i.completion_is_template.set(is_template);
         match query_info {
             Some((query, start_offset)) => {
                 if i.completion_dismissed_at.get() == Some(start_offset) {
@@ -72,6 +83,8 @@ impl Editor {
                     i.completion.filter_relation_query(&query)
                 } else if is_icon {
                     i.completion.filter_icon_query(&query)
+                } else if is_template {
+                    i.completion.filter_template_query(&query)
                 } else {
                     i.completion.filter(&query)
                 };
@@ -105,6 +118,7 @@ impl Editor {
         i.completion_is_marker.set(false);
         i.completion_is_relation.set(false);
         i.completion_is_icon.set(false);
+        i.completion_is_template.set(false);
         let cache = i.completion_bloques.borrow().clone();
         let bloques = match cache {
             Some((n, Some(b))) if n == nota => b,

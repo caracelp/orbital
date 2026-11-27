@@ -87,6 +87,19 @@ impl Window {
                 return this.toast("El nombre no puede estar vacío, tener «/» ni empezar con «.»");
             }
             warn_portable(&this, &name);
+            // Plantilla elegida explícitamente o plantilla automática asignada a la carpeta (066).
+            let plantilla_a_usar = match &kind {
+                NewKind::Template(t) => match RelPath::new(t) {
+                    Ok(p) => Some(p),
+                    Err(e) => return this.toast(&e.to_string()),
+                },
+                NewKind::Md => this.plantilla_automatica_para(dir.as_ref()),
+                NewKind::Html => None,
+            };
+            if let Some(tpl) = plantilla_a_usar {
+                this.crear_nota_desde_plantilla_flujo(dir, name, tpl).await;
+                return;
+            }
             let result = gio::spawn_blocking(move || {
                 let ctx = write_ctx::now(Some(vault.config()));
                 match kind {

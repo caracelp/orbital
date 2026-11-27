@@ -2676,4 +2676,152 @@ FROM #lectura
             let _ = std::fs::remove_dir_all(&root);
         });
     }
+
+    /// 066: plantillas avanzadas (carpeta de plantillas, reglas de carpeta, parámetros con
+    /// secciones distintas desde una misma plantilla, `nota:`, `dv:` y marcadores `{{cursor:N}}`).
+    #[test]
+    #[ignore = "requiere GTK/DBus; tools/pruebas-gtk.sh"]
+    fn plantillas_avanzadas_flujo_completo() {
+        let app = app("Plantillas066");
+        glib::MainContext::default().block_on(async {
+            let root = std::env::temp_dir()
+                .join(format!("orbital-066-tpl-{}", glib::uuid_string_random()));
+            std::fs::create_dir_all(root.join("plantillas")).unwrap();
+            std::fs::create_dir_all(root.join("clases")).unwrap();
+            std::fs::write(
+                root.join("curso.md"),
+                "---\ndocente: Dra. Pérez\n---\n## Programa\nMecánica clásica.\n",
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("plantillas/clase.md"),
+                "\
+---
+parametros:
+  modalidad:
+    tipo: elegir
+    opciones: [Teórica, Práctica]
+    defecto: Teórica
+  secciones:
+    tipo: multi
+    opciones: [Resumen, Ejercicios]
+---
+# {{titulo}} — {{nota:curso.docente}}
+
+{{#si modalidad == Práctica}}
+## Problemas de práctica
+{{cursor:1}}
+{{#sino}}
+## Desarrollo teórico
+{{cursor:1}}
+{{/si}}
+{{#si secciones contiene Ejercicios}}
+## Ejercicios propuestos
+{{cursor:2}}
+{{/si}}
+",
+            )
+            .unwrap();
+
+            let w = Window::new(&app);
+            w.present();
+            w.open_path(root.clone()).await;
+            esperar("bóveda, índice y plantillas cargados", || {
+                w.0.vault.borrow().is_some()
+                    && w.0.search_index.borrow().is_some()
+                    && w.0.plantillas.borrow().is_some()
+            })
+            .await;
+
+            // Verificar que la carpeta plantillas/ fue detectada automáticamente sin `type: plantilla`.
+            let vault = w.0.vault.borrow().clone().unwrap();
+            let cfg = w.config_plantillas();
+            let lista = vault.templates_con_config(&cfg);
+            assert!(
+                lista.iter().any(|p| p.as_str() == "plantillas/clase.md"),
+                "detecta plantillas/clase.md: {lista:?}"
+            );
+
+            // Crear 2 notas distintas desde la misma plantilla con parámetros distintos.
+            let (ruta1, res1, ruta2, res2) = {
+                let idx_arc = w.0.search_index.borrow().clone().unwrap();
+                let idx = idx_arc.read().unwrap();
+                let ctx = write_ctx::now(Some(vault.config()));
+                let mut p1 = std::collections::BTreeMap::new();
+                p1.insert(
+                    "modalidad".into(),
+                    orbital_vault::ValorParam::Texto("Teórica".into()),
+                );
+                p1.insert("secciones".into(), orbital_vault::ValorParam::Lista(vec![]));
+                let (ruta1, res1) = vault
+                    .create_from_template_con_params(
+                        Some(&RelPath::new("clases").unwrap()),
+                        "Clase 1",
+                        &RelPath::new("plantillas/clase.md").unwrap(),
+                        p1,
+                        String::new(),
+                        Some(&idx),
+                        &ctx,
+                    )
+                    .unwrap();
+
+                let mut p2 = std::collections::BTreeMap::new();
+                p2.insert(
+                    "modalidad".into(),
+                    orbital_vault::ValorParam::Texto("Práctica".into()),
+                );
+                p2.insert(
+                    "secciones".into(),
+                    orbital_vault::ValorParam::Lista(vec!["Ejercicios".into()]),
+                );
+                let (ruta2, res2) = vault
+                    .create_from_template_con_params(
+                        Some(&RelPath::new("clases").unwrap()),
+                        "Clase 2",
+                        &RelPath::new("plantillas/clase.md").unwrap(),
+                        p2,
+                        String::new(),
+                        Some(&idx),
+                        &ctx,
+                    )
+                    .unwrap();
+                (ruta1, res1, ruta2, res2)
+            };
+
+            let t1 = std::fs::read_to_string(ruta1.to_path(vault.root())).unwrap();
+            let t2 = std::fs::read_to_string(ruta2.to_path(vault.root())).unwrap();
+            assert!(t1.contains("Dra. Pérez") && t1.contains("## Desarrollo teórico"));
+            assert!(!t1.contains("## Ejercicios propuestos"));
+            assert!(
+                t2.contains("## Problemas de práctica") && t2.contains("## Ejercicios propuestos")
+            );
+            assert_eq!(res1.cursores.len(), 1);
+            assert_eq!(res2.cursores.len(), 2);
+
+            // Probar salto entre huecos de plantilla en el editor (usando pending_cursores real).
+            *w.0.pending_cursores.borrow_mut() = Some((ruta2.clone(), res2.cursores.clone()));
+            w.reload(Some(ruta2.clone())).await;
+            let ed = w.0.code_editor.clone();
+            esperar("nota de plantilla cargada en editor", || {
+                w.0.current_note
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|n| n.path == ruta2)
+                    && ed.text().contains("## Problemas de práctica")
+            })
+            .await;
+            let pos1 = ed.buffer().cursor_position();
+            assert!(pos1 > 0, "el cursor inicial se ubica en {{{{cursor:1}}}}");
+            assert!(ed.siguiente_hueco_plantilla());
+            let pos2 = ed.buffer().cursor_position();
+            assert!(
+                pos2 > pos1,
+                "Alt+J salta al segundo hueco ({pos1} -> {pos2})"
+            );
+            assert!(!ed.siguiente_hueco_plantilla());
+
+            w.0.window.destroy();
+            let _ = std::fs::remove_dir_all(&root);
+        });
+    }
 }

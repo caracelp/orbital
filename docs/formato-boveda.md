@@ -1110,6 +1110,18 @@ Orbital evalúa bloques ` ```dataview ` (o ` ```dv `) y expresiones en línea ``
 - **Expresiones en línea**: `` `= this.estado` `` o `` `= length(this.file.inlinks)` `` se evalúan en Lectura contra la nota actual y el índice.
 - **Funciones**: `length`, `contains`, `icontains`, `econtains`, `startswith`, `endswith`, `lower`, `upper`, `replace`, `regexmatch`, `substring`, `split`, `join`, `round`, `floor`, `ceil`, `abs`, `min`, `max`, `sum`, `average`, `default`, `choice`, `typeof`, `number`, `string`, `date`, `dur`, `dateformat`, `striptime`, `link`, `flat`, `unique`, `reverse`, `sort`, `slice`, `filter(lista, (x) => ...)`, `map(lista, (x) => ...)`, `all`, `any`, `none`, `nonnull`.
 
+## Plantillas avanzadas parametrizables
+
+- **Carpeta de plantillas y `.orbital/plantillas.yaml`** (`format_version: 1`, sincronizado con Google Drive): define `carpeta` (toda nota `.md`/`.html` adentro cuenta como plantilla sin requerir `type: plantilla`, compatible además con notas `type: plantilla` en cualquier ubicación; si no se especifica, detecta `plantillas/` o `wiki/plantillas/` si existen) y `reglas_carpeta` (`carpeta`, `plantilla`, `heredar: true` opcional) para aplicar una plantilla automáticamente al crear una nota en esa carpeta.
+- **Parámetros definibles**: se declaran en el frontmatter de la plantilla bajo `parametros:` (se quita automáticamente al generar la nota) o inline con `{{preguntar:Nombre|defecto}}`, `{{elegir:Nombre|Op1,Op2}}`, `{{si_no:Nombre|sí}}` y `{{multi:secciones|A,B,C}}`. Al aplicar la plantilla se presentan todos juntos en un único diálogo.
+- **Secciones condicionales, bucles y composición** (sin JS ni shell):
+  - `{{#si condicion}}...{{#sino si otra}}...{{#sino}}...{{/si}}` (soporta `==`, `!=`, `contiene`, `empieza`, `!`, `y`/`and`, `o`/`or` y paréntesis). Permite que dos notas surgidas de la misma plantilla tengan secciones distintas según los parámetros o propiedades elegidos.
+  - `{{#para item en lista}}...{{item}}...{{/para}}`.
+  - `{{incluir:OtraPlantilla}}`: compone plantillas reutilizando bloques (con límite de profundidad).
+- **Variables declarativas multi-fuente**: fechas con desplazamientos y formato (`{{fecha}}`, `{{fecha:+1d}}`, `{{fecha:-7d}}`, `{{fecha:DD/MM/YYYY}}`, `{{ayer}}`, `{{manana}}`, `{{hora}}`, `{{dia_semana}}`, `{{mes}}`, `{{anio}}`, `{{semana}}`), contexto (`{{titulo}}`, `{{carpeta}}`, `{{carpeta_nombre}}`, `{{ruta}}`, `{{portapapeles}}`, `{{seleccion}}`), propiedades locales (`{{prop:clave}}`), extracción de otras notas (`{{nota:Nota.clave}}` y `{{nota:Nota#Sección}}`) y expresiones declarativas Dataview (`{{dv:expr}}`).
+- **Marcadores de cursor e inserción**: `{{cursor}}` y `{{cursor:1}}`, `{{cursor:2}}`… posicionan el cursor al crear o insertar una plantilla (`Ctrl+Alt+T`) y permiten saltar entre huecos con `Alt+J`. En vista Código, escribir `{{` ofrece autocompletado de variables y directivas.
+
+
 
 
 

@@ -328,6 +328,14 @@ impl Window {
             i.code_editor
                 .restaurar_vista(cursor, scroll, vista.as_deref());
         }
+        let cursores = i.pending_cursores.borrow_mut().take();
+        if let Some((path, offs)) = cursores {
+            if path == note.path {
+                i.code_editor.ubicar_cursores_plantilla(&offs);
+            } else {
+                *i.pending_cursores.borrow_mut() = Some((path, offs));
+            }
+        }
     }
 
     /// Contadores de la barra inferior: se recalculan 150 ms después del último cambio de texto o

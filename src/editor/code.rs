@@ -714,6 +714,45 @@ pub fn insert_icon_completion(buffer: &sourceview5::Buffer, start_offset: i32, i
     buffer.end_user_action();
 }
 
+/// Detecta `{{prefijo` en la línea actual para autocompletar variables y directivas de plantilla (066).
+pub fn template_query_at_cursor(buffer: &sourceview5::Buffer) -> Option<(String, i32)> {
+    let cursor = buffer.iter_at_offset(buffer.cursor_position());
+    let mut line_start = cursor;
+    line_start.set_line_offset(0);
+    let before = buffer.text(&line_start, &cursor, true);
+    let before_str = before.as_str();
+    let open = before_str.rfind("{{")?;
+    let query = &before_str[open + 2..];
+    if query.contains("}}") || query.contains('\n') {
+        return None;
+    }
+    if before_str[..open].bytes().filter(|&b| b == b'`').count() % 2 == 1 {
+        return None;
+    }
+    let char_pos = before_str[..open].chars().count() as i32;
+    Some((query.to_owned(), line_start.offset() + char_pos))
+}
+
+/// Reemplaza `{{prefijo` desde `start_offset` hasta el cursor por `snippet` (066).
+pub fn insert_template_completion(buffer: &sourceview5::Buffer, start_offset: i32, snippet: &str) {
+    let mut end_iter = buffer.iter_at_offset(buffer.cursor_position());
+    let mut look = end_iter;
+    if look.char() == '}' {
+        look.forward_char();
+        if look.char() == '}' {
+            look.forward_char();
+            end_iter = look;
+        }
+    }
+    buffer.begin_user_action();
+    let mut start_iter = buffer.iter_at_offset(start_offset);
+    buffer.delete(&mut start_iter, &mut end_iter);
+    let mut at = buffer.iter_at_offset(start_offset);
+    buffer.insert(&mut at, snippet);
+    buffer.place_cursor(&at);
+    buffer.end_user_action();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
