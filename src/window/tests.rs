@@ -3073,4 +3073,53 @@ dibujo: true
             let _ = std::fs::remove_dir_all(&root);
         });
     }
+
+    /// 070: ajustes de estilo en vivo (`.orbital/estilos.yaml` y snippets `.orbital/estilos/*.css`
+    /// con bloques `/* @settings */`).
+    #[test]
+    #[ignore = "requiere GTK/DBus; tools/pruebas-gtk.sh"]
+    fn ajustes_de_estilo_y_snippets_flujo_completo() {
+        let app = app("Estilos070");
+        glib::MainContext::default().block_on(async {
+            let root = std::env::temp_dir()
+                .join(format!("orbital-070-est-{}", glib::uuid_string_random()));
+            std::fs::create_dir_all(root.join(".orbital/estilos")).unwrap();
+            std::fs::write(
+                root.join(".orbital/estilos/acento.css"),
+                "/* @settings\nname: Tema prueba\nsettings:\n  - id: tono-extra\n    title: Tono extra\n    type: variable-color\n    default: '#7dcfff'\n*/\n.orbital-brand { color: var(--tono-extra); }\n",
+            )
+            .unwrap();
+
+            let mut cfg = orbital_vault::estilos::EstilosConfig {
+                acento: Some("#7dcfff".into()),
+                tamano_lectura: Some(17),
+                snippets_activos: vec!["acento.css".into()],
+                ..Default::default()
+            };
+            cfg.valores_snippets
+                .insert("tono-extra".into(), "#6ee7b7".into());
+            let ctx = write_ctx::now(None);
+            orbital_vault::estilos::guardar_estilos(&root, &cfg, &ctx).unwrap();
+
+            let w = Window::new(&app);
+            w.present();
+            w.open_path(root.clone()).await;
+            esperar("bóveda cargada", || w.0.vault.borrow().is_some()).await;
+
+            let cargada = orbital_vault::estilos::cargar_estilos(&root);
+            let snippets = orbital_vault::estilos::cargar_snippets(&root);
+            assert_eq!(cargada, cfg);
+            assert_eq!(snippets.len(), 1);
+            assert_eq!(snippets[0].nombre, "Tema prueba");
+            let css = orbital_vault::estilos::generar_css(&cargada, &snippets);
+            assert!(css.contains("--accent-color: #7dcfff;"));
+            assert!(css.contains("--tono-extra: #6ee7b7;"));
+            crate::style::aplicar_personalizacion(&css);
+            // Limpiar el override global para no afectar otras pruebas.
+            crate::style::aplicar_personalizacion("");
+
+            w.0.window.destroy();
+            let _ = std::fs::remove_dir_all(&root);
+        });
+    }
 }
