@@ -94,6 +94,8 @@ pub enum BlockKind {
     /// Una galería (033): un codeblock ` ```galeria ` con una carpeta de la bóveda. La resuelve
     /// [`crate::Vault::expand_transclusions`].
     Galeria(Box<crate::galeria::Galeria>),
+    /// Un bloque ocultable (`spoiler`, `spoiler-markdown`, `spoiler-env`, 067).
+    Spoiler(Box<crate::spoilers::Spoiler>),
 }
 
 /// Una tarjeta de estudio (024): la pregunta y la respuesta, analizadas como Markdown.
@@ -292,6 +294,8 @@ pub enum Inline {
     },
     /// Expresión Dataview en línea `` `= expr` `` (065): se evalúa en Lectura contra el índice.
     DataviewExpr(String),
+    /// Spoiler en línea `||texto oculto||` (067).
+    Spoiler(Vec<Inline>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1026,6 +1030,15 @@ fn parse_blocks(ctx: &Ctx, evs: &[Ev], i: &mut usize, until: Option<TagEnd>) -> 
                     });
                     continue;
                 }
+                if let Some(sk) = crate::spoilers::es_lenguaje(&lang) {
+                    out.push(Block {
+                        kind: BlockKind::Spoiler(Box::new(crate::spoilers::parse(sk, &text))),
+                        source: abs,
+                        line,
+                        id: None,
+                    });
+                    continue;
+                }
                 match GeneratedKind::from_lang(&lang).and_then(|kind| parse_generated(kind, &text))
                 {
                     Some(params) => BlockKind::Generated(Generated {
@@ -1344,10 +1357,11 @@ fn collapse_and_expand_inlines(raw: Vec<Inline>) -> Vec<Inline> {
                 bg,
                 children: collapse_and_expand_inlines(children),
             }),
+            Inline::Spoiler(c) => out.push(Inline::Spoiler(collapse_and_expand_inlines(c))),
             other => out.push(other),
         }
     }
-    expand_cross_inline_styled(out)
+    expand_spoilers_in_inlines(expand_cross_inline_styled(out))
 }
 
 fn expand_icons_in_inline(inl: Inline) -> Inline {
@@ -1461,6 +1475,109 @@ fn expand_text_styled(text: &str) -> Vec<Inline> {
         out.push(Inline::Text(text[emitted..].to_owned()));
     }
     out
+}
+
+/// Expande spoilers en línea `||texto||` (067), tanto dentro de un mismo tramo de texto como
+/// envolviendo nodos con formato (`||secreto **oculto**||`). Respeta escapes `\||`.
+fn expand_spoilers_in_inlines(items: Vec<Inline>) -> Vec<Inline> {
+    // 1. Expandir `||...||` dentro de cada `Inline::Text` individual.
+    let mut pass1 = Vec::with_capacity(items.len());
+    for it in items {
+        match it {
+            Inline::Text(t) if t.contains("||") => {
+                let bytes = t.as_bytes();
+                let mut emitted = 0;
+                let mut i = 0;
+                while i + 1 < bytes.len() {
+                    if bytes[i] == b'|' && bytes[i + 1] == b'|' {
+                        if i > 0 && bytes[i - 1] == b'\\' {
+                            // Escape `\||`: quitar la barra invertida y dejar `||` literal.
+                            if i - 1 > emitted {
+                                pass1.push(Inline::Text(t[emitted..i - 1].to_owned()));
+                            }
+                            pass1.push(Inline::Text("||".to_owned()));
+                            emitted = i + 2;
+                            i = emitted;
+                            continue;
+                        }
+                        if let Some(rel) = find_unescaped_bars(&t[i + 2..]) {
+                            let inner = &t[i + 2..i + 2 + rel];
+                            if !inner.is_empty() && !inner.contains('\n') {
+                                if i > emitted {
+                                    pass1.push(Inline::Text(t[emitted..i].to_owned()));
+                                }
+                                pass1.push(Inline::Spoiler(vec![Inline::Text(inner.to_owned())]));
+                                emitted = i + 2 + rel + 2;
+                                i = emitted;
+                                continue;
+                            }
+                        }
+                    }
+                    i += 1;
+                }
+                if emitted < t.len() {
+                    pass1.push(Inline::Text(t[emitted..].to_owned()));
+                }
+            }
+            other => pass1.push(other),
+        }
+    }
+    // 2. Expandir `||` abierto en un `Inline::Text` y cerrado en otro posterior (`||a **b**||`).
+    let mut out = Vec::with_capacity(pass1.len());
+    let mut i = 0;
+    while i < pass1.len() {
+        if let Inline::Text(t) = &pass1[i]
+            && let Some(open) = find_unescaped_bars(t)
+            && let Some((close_idx, close_pos)) =
+                pass1[i + 1..].iter().enumerate().find_map(|(k, n)| {
+                    if let Inline::Text(nt) = n
+                        && let Some(pos) = find_unescaped_bars(nt)
+                    {
+                        return Some((i + 1 + k, pos));
+                    }
+                    None
+                })
+        {
+            if open > 0 {
+                out.push(Inline::Text(t[..open].to_owned()));
+            }
+            let mut inner = Vec::new();
+            if open + 2 < t.len() {
+                inner.push(Inline::Text(t[open + 2..].to_owned()));
+            }
+            inner.extend(pass1[i + 1..close_idx].iter().cloned());
+            let mut tail = String::new();
+            if let Inline::Text(nt) = &pass1[close_idx] {
+                if close_pos > 0 {
+                    inner.push(Inline::Text(nt[..close_pos].to_owned()));
+                }
+                if close_pos + 2 < nt.len() {
+                    tail.push_str(&nt[close_pos + 2..]);
+                }
+            }
+            out.push(Inline::Spoiler(inner));
+            if !tail.is_empty() {
+                out.push(Inline::Text(tail));
+            }
+            i = close_idx + 1;
+            continue;
+        }
+        out.push(pass1[i].clone());
+        i += 1;
+    }
+    out
+}
+
+fn find_unescaped_bars(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'|' && bytes[i + 1] == b'|' && (i == 0 || bytes[i - 1] != b'\\') {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Resuelve también casos donde el texto coloreado envuelve formato Markdown (`{rosa:**negrita**}`
@@ -1835,7 +1952,8 @@ pub fn plain_text(inlines: &[Inline]) -> String {
             | Inline::Emph(c)
             | Inline::Strike(c)
             | Inline::Link { children: c, .. }
-            | Inline::Styled { children: c, .. } => {
+            | Inline::Styled { children: c, .. }
+            | Inline::Spoiler(c) => {
                 s.push_str(&plain_text(c));
             }
             Inline::Image { alt, .. } => s.push_str(alt),

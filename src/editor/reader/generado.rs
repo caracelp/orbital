@@ -286,6 +286,9 @@ fn completar_incrustados(
                 completado |=
                     completar_incrustados(&mut f.answer, index, raiz, huella, interactivo);
             }
+            BlockKind::Spoiler(sp) => {
+                completado |= completar_incrustados(&mut sp.body, index, raiz, huella, interactivo);
+            }
             BlockKind::List { items, .. } => {
                 for it in items {
                     completado |=

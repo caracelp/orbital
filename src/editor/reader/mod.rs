@@ -177,6 +177,12 @@ struct Inner {
     iconos_locales: RefCell<Vec<orbital_vault::SvgLocal>>,
     /// Colores propios del usuario para `{nombre:texto}` y `{fondo-nombre:texto}` (063).
     colores_propios: RefCell<Vec<(String, String)>>,
+    /// Estado global de visibilidad de spoilers en esta vista (067).
+    spoilers_visible: Cell<bool>,
+    /// Etiquetas de spoilers actualmente volcadas, para el toggle global (067).
+    spoiler_tags: RefCell<Vec<String>>,
+    /// Texto copiable por cada enlace `orbital-copiar-spoiler:` (067).
+    spoiler_copias: RefCell<HashMap<String, String>>,
 }
 
 #[derive(Clone)]
@@ -266,6 +272,9 @@ impl Reader {
             resaltar_programado: Cell::new(false),
             iconos_locales: RefCell::new(Vec::new()),
             colores_propios: RefCell::new(crate::state::AppState::load().text_colors),
+            spoilers_visible: Cell::new(false),
+            spoiler_tags: RefCell::new(Vec::new()),
+            spoiler_copias: RefCell::new(HashMap::new()),
         }));
         this.create_tags();
         // Tooltip de notas al pie (012, US1): si el mouse está sobre una referencia, muestra
@@ -466,6 +475,27 @@ impl Reader {
             }
         }
         false
+    }
+
+    /// Muestra u oculta todos los spoilers (bloques y en línea) de la vista (067). Devuelve `true`
+    /// si quedaron visibles.
+    pub fn alternar_spoilers(&self) -> bool {
+        let visible = !self.0.spoilers_visible.get();
+        self.0.spoilers_visible.set(visible);
+        let table = self.buffer().tag_table();
+        for nombre in self.0.spoiler_tags.borrow().iter() {
+            if let Some(tag) = table.lookup(nombre) {
+                tag.set_invisible(!visible);
+            }
+            if let Some(t) = table.lookup(&format!("{nombre}-mostrar")) {
+                t.set_invisible(visible);
+            }
+            if let Some(t) = table.lookup(&format!("{nombre}-ocultar")) {
+                t.set_invisible(!visible);
+            }
+        }
+        self.0.view.queue_draw();
+        visible
     }
 
     /// Un widget anclado que sigue el ancho de la columna (sin fijar un mínimo mayor que el panel).

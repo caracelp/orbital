@@ -313,6 +313,9 @@ pub(super) fn evaluar_inlines(
                 encontrado |= evaluar_inlines(&mut f.question, index, path);
                 encontrado |= evaluar_inlines(&mut f.answer, index, path);
             }
+            BlockKind::Spoiler(sp) => {
+                encontrado |= evaluar_inlines(&mut sp.body, index, path);
+            }
             _ => {}
         }
     }
@@ -351,6 +354,10 @@ fn eval_inlines_vec(
             Inline::Strike(mut c) => {
                 encontrado |= eval_inlines_vec(&mut c, index, path);
                 inlines.push(Inline::Strike(c));
+            }
+            Inline::Spoiler(mut c) => {
+                encontrado |= eval_inlines_vec(&mut c, index, path);
+                inlines.push(Inline::Spoiler(c));
             }
             Inline::Link { url, mut children } => {
                 encontrado |= eval_inlines_vec(&mut children, index, path);

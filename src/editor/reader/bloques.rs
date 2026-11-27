@@ -4,6 +4,8 @@ use super::*;
 
 /// Prefijo del «enlace» que abre y cierra un callout plegable (el resto es su etiqueta).
 pub(super) const URL_CALLOUT: &str = "orbital-callout:";
+/// Prefijo del «enlace» que copia el contenido de un bloque o fila de spoiler (067).
+pub(super) const URL_COPIAR_SPOILER: &str = "orbital-copiar-spoiler:";
 
 impl Reader {
     /// Un bloque de primer nivel. Si su `firma` dice que está oculto (dentro de una sección
@@ -307,6 +309,7 @@ impl Reader {
             }
             BlockKind::Seccion { kind, body } => self.seccion(s, end, *kind, body, depth),
             BlockKind::Flashcard(f) => self.flashcard(s, end, f, depth, b.source.start),
+            BlockKind::Spoiler(sp) => self.spoiler_bloque(s, end, sp, depth, b.source.start),
             BlockKind::Math { tex } => self.formula_bloque(s, end, tex, &base),
         }
         self.vaciar_medios(s, end, &base);
@@ -331,6 +334,197 @@ impl Reader {
             }
             s.buffer.insert_with_tags(end, "\n", &refs);
         }
+    }
+
+    /// Bloque ocultable (`spoiler`, `spoiler-markdown`, `spoiler-env`, 067): puro texto y
+    /// etiquetas sin widgets anclados, con botones clicables de Mostrar/Ocultar y Copiar.
+    fn spoiler_bloque(
+        &self,
+        s: &RenderState,
+        end: &mut gtk::TextIter,
+        sp: &orbital_vault::spoilers::Spoiler,
+        depth: i32,
+        origen: usize,
+    ) {
+        use orbital_vault::spoilers::SpoilerKind;
+        let buf = &s.buffer;
+        let table = buf.tag_table();
+        let n = self.0.callouts.get() + 1;
+        self.0.callouts.set(n);
+        let nombre = format!("spoiler-{n}");
+        let abierta = self.0.spoilers_visible.get() != self.alternado(s, &nombre, origen);
+        self.0.spoiler_tags.borrow_mut().push(nombre.clone());
+        self.0
+            .spoiler_copias
+            .borrow_mut()
+            .insert(nombre.clone(), sp.raw.clone());
+
+        let base_tag = self.indent_tag(depth * 24 + 12);
+        let mut cab = vec![base_tag.clone()];
+        cab.extend(table.lookup("callout-title"));
+        let mut dim = vec![base_tag.clone()];
+        dim.extend(table.lookup("dim"));
+        let mut link_base = vec![base_tag.clone()];
+        link_base.extend(table.lookup("link"));
+
+        let url_toggle = format!("{URL_CALLOUT}{nombre}");
+        let enlace_toggle = self.link_tag(s, &url_toggle);
+        let url_copy = format!("{URL_COPIAR_SPOILER}{nombre}");
+        let enlace_copy = self.link_tag(s, &url_copy);
+
+        let cuerpo_tag = self.new_tag(
+            s,
+            gtk::TextTag::builder()
+                .name(&nombre)
+                .invisible(!abierta)
+                .build(),
+        );
+        let mostrar_tag = self.new_tag(
+            s,
+            gtk::TextTag::builder()
+                .name(format!("{nombre}-mostrar"))
+                .invisible(abierta)
+                .build(),
+        );
+        let ocultar_tag = self.new_tag(
+            s,
+            gtk::TextTag::builder()
+                .name(format!("{nombre}-ocultar"))
+                .invisible(!abierta)
+                .build(),
+        );
+
+        let etq_tipo = match sp.kind {
+            SpoilerKind::Texto => "Spoiler",
+            SpoilerKind::Markdown => "Spoiler (Markdown)",
+            SpoilerKind::Env => "Spoiler (Variables de entorno)",
+        };
+        let mut t_mostrar = link_base.clone();
+        t_mostrar.push(enlace_toggle.clone());
+        t_mostrar.push(mostrar_tag);
+        let mut t_ocultar = link_base.clone();
+        t_ocultar.push(enlace_toggle);
+        t_ocultar.push(ocultar_tag);
+        let mut t_copiar = link_base.clone();
+        t_copiar.push(enlace_copy);
+
+        let a_toggle = buf.create_mark(None, end, true);
+        buf.insert_with_tags(
+            end,
+            &format!("▸ {etq_tipo} — Mostrar"),
+            &t_mostrar.iter().collect::<Vec<_>>(),
+        );
+        buf.insert_with_tags(
+            end,
+            &format!("▾ {etq_tipo} — Ocultar"),
+            &t_ocultar.iter().collect::<Vec<_>>(),
+        );
+        let z_toggle = buf.create_mark(None, end, false);
+        s.link_items.borrow_mut().push(LinkItem {
+            url: url_toggle,
+            start: a_toggle,
+            end: z_toggle,
+        });
+
+        buf.insert_with_tags(end, "  ·  ", &dim.iter().collect::<Vec<_>>());
+        let a_copy = buf.create_mark(None, end, true);
+        buf.insert_with_tags(end, "Copiar", &t_copiar.iter().collect::<Vec<_>>());
+        let z_copy = buf.create_mark(None, end, false);
+        s.link_items.borrow_mut().push(LinkItem {
+            url: url_copy,
+            start: a_copy,
+            end: z_copy,
+        });
+        buf.insert_with_tags(end, "\n", &cab.iter().collect::<Vec<_>>());
+
+        let body_start = end.offset();
+        match sp.kind {
+            SpoilerKind::Texto => {
+                let mut t_code = vec![self.indent_tag((depth + 1) * 24)];
+                t_code.extend(table.lookup("code"));
+                let refs: Vec<&gtk::TextTag> = t_code.iter().collect();
+                buf.insert_with_tags(end, &sp.raw, &refs);
+                buf.insert_with_tags(end, "\n", &refs);
+            }
+            SpoilerKind::Markdown => {
+                for sub in &sp.body {
+                    self.block(s, end, sub, depth + 1);
+                }
+            }
+            SpoilerKind::Env => {
+                let indent_fila = self.indent_tag((depth + 1) * 24);
+                let mut t_clave = vec![indent_fila.clone()];
+                t_clave.extend(table.lookup("strong"));
+                let mut t_val_base = vec![indent_fila.clone()];
+                t_val_base.extend(table.lookup("code"));
+                let mut t_link_fila = vec![indent_fila.clone()];
+                t_link_fila.extend(table.lookup("link"));
+                let mut t_dim_fila = vec![indent_fila.clone()];
+                t_dim_fila.extend(table.lookup("dim"));
+
+                for (idx, (clave, valor)) in sp.env.iter().enumerate() {
+                    let row_name = format!("{nombre}-env-{idx}");
+                    let row_url = format!("{URL_CALLOUT}{row_name}");
+                    let row_copy_url = format!("{URL_COPIAR_SPOILER}{row_name}");
+                    self.0.spoiler_tags.borrow_mut().push(row_name.clone());
+                    self.0
+                        .spoiler_copias
+                        .borrow_mut()
+                        .insert(row_name.clone(), valor.clone());
+
+                    let row_vis = self.0.spoilers_visible.get();
+                    let t_ver = self.new_tag(
+                        s,
+                        gtk::TextTag::builder()
+                            .name(format!("{row_name}-mostrar"))
+                            .invisible(row_vis)
+                            .build(),
+                    );
+                    let t_val_vis = self.new_tag(
+                        s,
+                        gtk::TextTag::builder()
+                            .name(&row_name)
+                            .invisible(!row_vis)
+                            .build(),
+                    );
+                    let row_link = self.link_tag(s, &row_url);
+                    let row_copy_link = self.link_tag(s, &row_copy_url);
+
+                    buf.insert_with_tags(end, clave, &t_clave.iter().collect::<Vec<_>>());
+                    buf.insert_with_tags(end, " = ", &t_dim_fila.iter().collect::<Vec<_>>());
+
+                    let mut tm = t_link_fila.clone();
+                    tm.push(row_link.clone());
+                    tm.push(t_ver);
+                    let mut tv = t_val_base.clone();
+                    tv.push(row_link);
+                    tv.push(t_val_vis);
+                    let a_r = buf.create_mark(None, end, true);
+                    buf.insert_with_tags(end, "••••••••", &tm.iter().collect::<Vec<_>>());
+                    buf.insert_with_tags(end, valor, &tv.iter().collect::<Vec<_>>());
+                    let z_r = buf.create_mark(None, end, false);
+                    s.link_items.borrow_mut().push(LinkItem {
+                        url: row_url,
+                        start: a_r,
+                        end: z_r,
+                    });
+
+                    buf.insert_with_tags(end, "  ", &t_dim_fila.iter().collect::<Vec<_>>());
+                    let mut tc = t_link_fila.clone();
+                    tc.push(row_copy_link);
+                    let a_c = buf.create_mark(None, end, true);
+                    buf.insert_with_tags(end, "Copiar", &tc.iter().collect::<Vec<_>>());
+                    let z_c = buf.create_mark(None, end, false);
+                    s.link_items.borrow_mut().push(LinkItem {
+                        url: row_copy_url,
+                        start: a_c,
+                        end: z_c,
+                    });
+                    buf.insert_with_tags(end, "\n", &t_dim_fila.iter().collect::<Vec<_>>());
+                }
+            }
+        }
+        buf.apply_tag(&cuerpo_tag, &buf.iter_at_offset(body_start), end);
     }
 
     /// Una parte especial de la nota (041) como estructura propia, igual que un callout: el texto
@@ -1254,6 +1448,63 @@ impl Reader {
                     more.extend(table.lookup("emph"));
                     let refs: Vec<&gtk::TextTag> = more.iter().collect();
                     buf.insert_with_tags(end, &format!("= {expr}"), &refs);
+                }
+                Inline::Spoiler(children) => {
+                    let n = self.0.callouts.get() + 1;
+                    self.0.callouts.set(n);
+                    let nombre = format!("spoiler-inl-{n}");
+                    let visible = self.0.spoilers_visible.get();
+                    self.0.spoiler_tags.borrow_mut().push(nombre.clone());
+                    let url = format!("{URL_CALLOUT}{nombre}");
+                    let link_tag = self.link_tag(s, &url);
+                    let pill_oculto = table.lookup("spoiler-pill-oculto").unwrap_or_else(|| {
+                        let t = gtk::TextTag::builder()
+                            .name("spoiler-pill-oculto")
+                            .background("#2f2638")
+                            .foreground("#c8a8d8")
+                            .build();
+                        table.add(&t);
+                        t
+                    });
+                    let pill_visible = table.lookup("spoiler-pill-visible").unwrap_or_else(|| {
+                        let t = gtk::TextTag::builder()
+                            .name("spoiler-pill-visible")
+                            .background("#261f2e")
+                            .build();
+                        table.add(&t);
+                        t
+                    });
+                    let tag_mostrar = self.new_tag(
+                        s,
+                        gtk::TextTag::builder()
+                            .name(format!("{nombre}-mostrar"))
+                            .invisible(visible)
+                            .build(),
+                    );
+                    let tag_contenido = self.new_tag(
+                        s,
+                        gtk::TextTag::builder()
+                            .name(&nombre)
+                            .invisible(!visible)
+                            .build(),
+                    );
+                    let start_mark = buf.create_mark(None, end, true);
+                    let mut t_oculto = tags.to_vec();
+                    t_oculto.push(link_tag.clone());
+                    t_oculto.push(pill_oculto);
+                    t_oculto.push(tag_mostrar);
+                    buf.insert_with_tags(end, " ████ ", &t_oculto.iter().collect::<Vec<_>>());
+                    let mut t_vis = tags.to_vec();
+                    t_vis.push(link_tag);
+                    t_vis.push(pill_visible);
+                    t_vis.push(tag_contenido);
+                    self.inlines(s, end, children, &t_vis);
+                    let end_mark = buf.create_mark(None, end, false);
+                    s.link_items.borrow_mut().push(LinkItem {
+                        url,
+                        start: start_mark,
+                        end: end_mark,
+                    });
                 }
                 // Un salto simple dentro del párrafo es un salto de línea. Va con
                 // las etiquetas del contexto, así la línea siguiente conserva la sangría del

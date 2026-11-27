@@ -1121,6 +1121,17 @@ Orbital evalúa bloques ` ```dataview ` (o ` ```dv `) y expresiones en línea ``
 - **Variables declarativas multi-fuente**: fechas con desplazamientos y formato (`{{fecha}}`, `{{fecha:+1d}}`, `{{fecha:-7d}}`, `{{fecha:DD/MM/YYYY}}`, `{{ayer}}`, `{{manana}}`, `{{hora}}`, `{{dia_semana}}`, `{{mes}}`, `{{anio}}`, `{{semana}}`), contexto (`{{titulo}}`, `{{carpeta}}`, `{{carpeta_nombre}}`, `{{ruta}}`, `{{portapapeles}}`, `{{seleccion}}`), propiedades locales (`{{prop:clave}}`), extracción de otras notas (`{{nota:Nota.clave}}` y `{{nota:Nota#Sección}}`) y expresiones declarativas Dataview (`{{dv:expr}}`).
 - **Marcadores de cursor e inserción**: `{{cursor}}` y `{{cursor:1}}`, `{{cursor:2}}`… posicionan el cursor al crear o insertar una plantilla (`Ctrl+Alt+T`) y permiten saltar entre huecos con `Alt+J`. En vista Código, escribir `{{` ofrece autocompletado de variables y directivas.
 
+## Spoilers en bloques y en línea
+
+Sintaxis 100 % Markdown sin HTML ni JavaScript en disco:
+
+- ```` ```spoiler ````: bloque de texto plano oculto con controles Mostrar/Ocultar y Copiar.
+- ```` ```spoiler-markdown ```` (alias `spoiler-md`): bloque con Markdown completo oculto con controles Mostrar/Ocultar y Copiar.
+- ```` ```spoiler-env ````: bloque de secretos `CLAVE=VALOR` (soporta valores entre comillas o backticks multilínea e ignora comentarios `#`), con botón Mostrar/Ocultar y Copiar por fila y para todo el bloque.
+- `||texto oculto||`: spoiler en línea que se muestra tapado en Lectura/Dividida y se revela/oculta con clic o teclado (`\||` para escribir literal).
+- `Ctrl+Alt+S` (o desde la paleta): muestra u oculta todos los spoilers de la nota abierta.
+
+
 
 
 

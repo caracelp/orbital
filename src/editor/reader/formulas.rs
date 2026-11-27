@@ -44,7 +44,10 @@ impl Reader {
                         };
                         out.push(Clave::new(tex, modo, e));
                     }
-                    Inline::Strong(c) | Inline::Emph(c) | Inline::Strike(c) => inl(out, c, e),
+                    Inline::Strong(c)
+                    | Inline::Emph(c)
+                    | Inline::Strike(c)
+                    | Inline::Spoiler(c) => inl(out, c, e),
                     Inline::Link { children, .. } | Inline::Styled { children, .. } => {
                         inl(out, children, e)
                     }
@@ -78,6 +81,9 @@ impl Reader {
                     BlockKind::Flashcard(f) => {
                         bloques(out, &f.question, e);
                         bloques(out, &f.answer, e);
+                    }
+                    BlockKind::Spoiler(sp) => {
+                        bloques(out, &sp.body, e);
                     }
                     BlockKind::Transclusion(t) => {
                         if let orbital_vault::render::Embed::Note { blocks, .. } = &t.content {

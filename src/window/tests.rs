@@ -2824,4 +2824,76 @@ parametros:
             let _ = std::fs::remove_dir_all(&root);
         });
     }
+
+    /// 067: bloques `spoiler`, `spoiler-markdown`, `spoiler-env`, spoiler en línea `||...||` y
+    /// toggle global `alternar_spoilers`.
+    #[test]
+    #[ignore = "requiere GTK/DBus; tools/pruebas-gtk.sh"]
+    fn spoilers_bloques_y_en_linea_flujo_completo() {
+        let app = app("Spoilers067");
+        glib::MainContext::default().block_on(async {
+            let root = std::env::temp_dir().join(format!(
+                "orbital-067-spoilers-{}",
+                glib::uuid_string_random()
+            ));
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(
+                root.join("secretos.md"),
+                "\
+Un dato ||oculto en línea|| aquí.
+
+```spoiler
+Clave secreta del bloque
+```
+
+```spoiler-markdown
+## Encabezado oculto
+- Punto secreto
+```
+
+```spoiler-env
+API_TOKEN=tok_999
+```
+",
+            )
+            .unwrap();
+
+            let w = Window::new(&app);
+            w.present();
+            w.open_path(root.clone()).await;
+            esperar("bóveda cargada", || w.0.vault.borrow().is_some()).await;
+
+            w.show_path("secretos.md");
+            esperar("nota abierta", || {
+                w.0.current_entry
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|e| e.path.as_str() == "secretos.md")
+            })
+            .await;
+
+            let editor = w.0.code_editor.clone();
+            editor.set_view(crate::editor::View::Lectura);
+            esperar("lectura con spoilers", || {
+                editor.render_now();
+                let txt = editor.texto_lectura();
+                txt.contains("████")
+                    && txt.contains("Mostrar")
+                    && txt.contains("API_TOKEN")
+                    && txt.contains("Copiar")
+            })
+            .await;
+
+            // Toggle global: revelar y volver a ocultar.
+            assert!(editor.alternar_spoilers(), "todos los spoilers visibles");
+            assert!(!editor.alternar_spoilers(), "todos los spoilers ocultos");
+
+            // El disco sigue siendo puro Markdown sin HTML/JS.
+            let disco = std::fs::read_to_string(root.join("secretos.md")).unwrap();
+            assert!(!disco.contains("<details") && !disco.contains("<script"));
+
+            w.0.window.destroy();
+            let _ = std::fs::remove_dir_all(&root);
+        });
+    }
 }
