@@ -349,6 +349,11 @@ fn v13_css() -> String {
     )
 }
 
+thread_local! {
+    static CUSTOM_PROVIDER: std::cell::RefCell<Option<gtk::CssProvider>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// Aplica la base oscura y el acento rosa a toda la app.
 pub fn apply() {
     debug_assert!(contrast_ratio(ACCENT_FG, ACCENT_BG) >= 4.5);
@@ -363,6 +368,38 @@ pub fn apply() {
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
     }
+}
+
+/// Aplica en vivo la personalización de estilo y snippets CSS GTK (070) con prioridad `USER`.
+pub fn aplicar_personalizacion(css_extra: &str) {
+    CUSTOM_PROVIDER.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let provider = guard.get_or_insert_with(|| {
+            let p = gtk::CssProvider::new();
+            if let Some(display) = gdk::Display::default() {
+                gtk::style_context_add_provider_for_display(
+                    &display,
+                    &p,
+                    gtk::STYLE_PROVIDER_PRIORITY_USER,
+                );
+            }
+            p
+        });
+        provider.load_from_string(css_extra);
+    });
+}
+
+/// Convierte un color hex `#rrggbb` a [`Rgb`] para verificar contraste WCAG AA (070).
+pub fn rgb_desde_hex(hex: &str) -> Option<Rgb> {
+    let h = hex.trim().trim_start_matches('#');
+    if h.len() != 6 {
+        return None;
+    }
+    Some(Rgb(
+        u8::from_str_radix(&h[0..2], 16).ok()?,
+        u8::from_str_radix(&h[2..4], 16).ok()?,
+        u8::from_str_radix(&h[4..6], 16).ok()?,
+    ))
 }
 
 #[cfg(test)]

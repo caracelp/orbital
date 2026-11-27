@@ -1145,6 +1145,13 @@ Sintaxis 100 % Markdown sin HTML ni JavaScript en disco:
 - Dentro del frontmatter YAML (`--- ... ---`), sugiere claves y valores frecuentes usados en el resto de la bóveda.
 - Configurable desde **Preferencias → Editor → Autocompletado inteligente** (`smart_completion` en `estado.yaml`).
 
+## Ajustes de estilo y snippets CSS GTK
+
+- `.orbital/estilos.yaml` (`format_version: 1`, sincronizado con Google Drive): guarda la personalización visual de la bóveda (`acento`, `fondo`, `fuente_lectura`, `tamano_lectura`, `fuente_codigo`, `tamano_codigo`, `radio_bordes`, `snippets_activos` y `valores_snippets`).
+- `.orbital/estilos/*.css`: snippets CSS GTK opcionales que se activan desde **Preferencias → Estilo**. Si un snippet incluye un comentario `/* @settings ... */` en YAML (`heading`, `variable-color`, `variable-text`, `variable-number`, `variable-number-slider`, `variable-select`, `class-toggle`), Orbital genera automáticamente sus controles gráficos y aplica los cambios en vivo.
+- Desde **Preferencias → Estilo** también se puede verificar el contraste WCAG AA del acento, copiar/importar un perfil YAML por portapapeles o restablecer el estilo predeterminado.
+
+
 
 
 

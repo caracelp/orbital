@@ -21,6 +21,7 @@ pub mod edit_plan;
 pub mod enlaces;
 pub mod entry;
 pub mod error;
+pub mod estilos;
 pub mod fold;
 pub mod formulas;
 pub mod galeria;

@@ -263,6 +263,29 @@ impl Window {
         self.plegado_en_show_vault();
         self.iconos_en_show_vault();
         self.plantillas_en_show_vault();
+        // Ajustes de estilo y snippets CSS GTK de la bóveda (070).
+        {
+            let root_est = arc_vault.root().to_path_buf();
+            let sesion_est = i.vault_session.get();
+            let this_est = self.clone();
+            self.after_next_frame(move || {
+                if this_est.0.vault_session.get() != sesion_est {
+                    return;
+                }
+                glib::spawn_future_local(async move {
+                    let css = gio::spawn_blocking(move || {
+                        let cfg = orbital_vault::estilos::cargar_estilos(&root_est);
+                        let sn = orbital_vault::estilos::cargar_snippets(&root_est);
+                        orbital_vault::estilos::generar_css(&cfg, &sn)
+                    })
+                    .await
+                    .unwrap_or_default();
+                    if this_est.0.vault_session.get() == sesion_est {
+                        crate::style::aplicar_personalizacion(&css);
+                    }
+                });
+            });
+        }
         self.set_list_model(tree);
         crate::medir_arranque::marca("show_vault: lista");
         // Google Drive (061a): nada hasta después del primer cuadro, y nada si no está conectada.

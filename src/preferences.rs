@@ -24,7 +24,10 @@ pub fn show(
     let dialog = adw::PreferencesDialog::builder()
         .title("Preferencias")
         .build();
-    let page = adw::PreferencesPage::new();
+    let page = adw::PreferencesPage::builder()
+        .title("General")
+        .icon_name("preferences-system-symbolic")
+        .build();
     page.add(&editor_group(persist));
     let on_lectura: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(on_lectura);
     page.add(&toc_group(persist, on_lectura.clone()));
@@ -65,6 +68,7 @@ pub fn show(
     group.add(&ask_missing);
     page.add(&group);
     dialog.add(&page);
+    dialog.add(&estilo_page(root.clone(), persist, &dialog));
 
     let on_saved = std::rc::Rc::new(on_saved);
     dialog.connect_closed(move |_| {
@@ -404,4 +408,476 @@ fn indice_group(persist: bool, on_lectura: std::rc::Rc<dyn Fn()>) -> adw::Prefer
     group.add(&titulos);
     group.add(&excluir);
     group
+}
+
+type AplicarEstilo = std::rc::Rc<dyn Fn(&dyn Fn(&mut orbital_vault::estilos::EstilosConfig))>;
+
+/// Pestaña «Estilo» (070): personalización visual en vivo (acento, fondo, tipografía, bordes),
+/// snippets CSS GTK en `.orbital/estilos/*.css` con bloques `/* @settings */`, e importar/exportar.
+fn estilo_page(
+    root: PathBuf,
+    persist: bool,
+    dialog: &adw::PreferencesDialog,
+) -> adw::PreferencesPage {
+    use orbital_vault::estilos::{self, EstilosConfig, PRESETS_ACENTO, PRESETS_FONDO};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let page = adw::PreferencesPage::builder()
+        .title("Estilo")
+        .icon_name("preferences-desktop-appearance-symbolic")
+        .build();
+
+    let cfg = Rc::new(RefCell::new(estilos::cargar_estilos(&root)));
+    let snippets = Rc::new(estilos::cargar_snippets(&root));
+
+    let aplicar: AplicarEstilo = {
+        let (cfg, snippets, root) = (cfg.clone(), snippets.clone(), root.clone());
+        Rc::new(move |cambiar: &dyn Fn(&mut EstilosConfig)| {
+            let nuevo = {
+                let mut g = cfg.borrow_mut();
+                let antes = g.clone();
+                cambiar(&mut g);
+                if *g == antes {
+                    return;
+                }
+                g.clone()
+            };
+            let css = estilos::generar_css(&nuevo, &snippets);
+            crate::style::aplicar_personalizacion(&css);
+            if persist {
+                let r = root.clone();
+                glib::spawn_future_local(async move {
+                    let _ = gio::spawn_blocking(move || {
+                        let ctx = crate::write_ctx::now(None);
+                        estilos::guardar_estilos(&r, &nuevo, &ctx)
+                    })
+                    .await;
+                });
+            }
+        })
+    };
+
+    // 1. Paleta y colores
+    let g_colores = adw::PreferencesGroup::builder()
+        .title("Paleta y colores")
+        .description("Se aplican en vivo y se guardan en .orbital/estilos.yaml.")
+        .build();
+    let estado = cfg.borrow().clone();
+
+    let acento_nombres: Vec<&str> = std::iter::once("Predeterminado (Rosa Orbital)")
+        .chain(PRESETS_ACENTO.iter().map(|(n, _)| *n))
+        .collect();
+    let sel_acento = estado
+        .acento
+        .as_deref()
+        .and_then(|hex| PRESETS_ACENTO.iter().position(|(_, h)| *h == hex))
+        .map_or(0, |idx| (idx + 1) as u32);
+    let preset_acento = adw::ComboRow::builder()
+        .title("Color de acento")
+        .subtitle("Presets con contraste WCAG AA sobre fondo oscuro")
+        .model(&gtk::StringList::new(&acento_nombres))
+        .selected(sel_acento)
+        .build();
+
+    let acento_hex = adw::EntryRow::builder()
+        .title("Acento personalizado (#rrggbb)")
+        .text(estado.acento.as_deref().unwrap_or(""))
+        .build();
+    let aviso_contraste = gtk::Label::builder()
+        .xalign(0.0)
+        .css_classes(["dim-label", "caption"])
+        .margin_top(4)
+        .build();
+    let actualizar_contraste = {
+        let aviso = aviso_contraste.clone();
+        let cfg = cfg.clone();
+        Rc::new(move || {
+            let g = cfg.borrow();
+            let fg_hex = g.acento.as_deref().unwrap_or("#ff8cc6");
+            let bg_hex = g.fondo.as_deref().unwrap_or("#161618");
+            if let (Some(fg), Some(bg)) = (
+                crate::style::rgb_desde_hex(fg_hex),
+                crate::style::rgb_desde_hex(bg_hex),
+            ) {
+                let ratio = crate::style::contrast_ratio(fg, bg);
+                let ok = if ratio >= 4.5 {
+                    "cumple WCAG AA"
+                } else {
+                    "⚠ contraste bajo (< 4,5:1)"
+                };
+                aviso.set_label(&format!("Contraste acento/fondo: {ratio:.1}:1 ({ok})"));
+            }
+        })
+    };
+    actualizar_contraste();
+
+    {
+        let aplicar = aplicar.clone();
+        let hex_row = acento_hex.clone();
+        let act = actualizar_contraste.clone();
+        preset_acento.connect_selected_notify(move |row| {
+            let idx = row.selected() as usize;
+            let elegido = if idx == 0 {
+                None
+            } else {
+                PRESETS_ACENTO.get(idx - 1).map(|(_, h)| (*h).to_owned())
+            };
+            hex_row.set_text(elegido.as_deref().unwrap_or(""));
+            aplicar(&|c| c.acento.clone_from(&elegido));
+            act();
+        });
+    }
+    {
+        let aplicar = aplicar.clone();
+        let act = actualizar_contraste.clone();
+        al_escribir(&acento_hex, move |t| {
+            let norm = if t.is_empty() {
+                None
+            } else {
+                orbital_vault::iconos_catalogo::normalizar_color(&t)
+            };
+            if t.is_empty() || norm.is_some() {
+                aplicar(&|c| c.acento.clone_from(&norm));
+                act();
+            }
+        });
+    }
+
+    let fondo_nombres: Vec<&str> = std::iter::once("Predeterminado (Oscuro Orbital)")
+        .chain(PRESETS_FONDO.iter().map(|(n, _)| *n))
+        .collect();
+    let sel_fondo = estado
+        .fondo
+        .as_deref()
+        .and_then(|hex| PRESETS_FONDO.iter().position(|(_, h)| *h == hex))
+        .map_or(0, |idx| (idx + 1) as u32);
+    let preset_fondo = adw::ComboRow::builder()
+        .title("Fondo oscuro")
+        .model(&gtk::StringList::new(&fondo_nombres))
+        .selected(sel_fondo)
+        .build();
+    {
+        let aplicar = aplicar.clone();
+        let act = actualizar_contraste;
+        preset_fondo.connect_selected_notify(move |row| {
+            let idx = row.selected() as usize;
+            let elegido = if idx == 0 {
+                None
+            } else {
+                PRESETS_FONDO.get(idx - 1).map(|(_, h)| (*h).to_owned())
+            };
+            aplicar(&|c| c.fondo.clone_from(&elegido));
+            act();
+        });
+    }
+
+    g_colores.add(&preset_acento);
+    g_colores.add(&acento_hex);
+    g_colores.add(&preset_fondo);
+    g_colores.add(&aviso_contraste);
+    page.add(&g_colores);
+
+    // 2. Tipografía y bordes
+    let g_tipo = adw::PreferencesGroup::builder()
+        .title("Tipografía y forma")
+        .build();
+    let f_lectura = adw::EntryRow::builder()
+        .title("Fuente de Lectura (vacío: fuente del sistema)")
+        .text(&estado.fuente_lectura)
+        .build();
+    {
+        let aplicar = aplicar.clone();
+        al_escribir(&f_lectura, move |t| {
+            aplicar(&|c| c.fuente_lectura.clone_from(&t));
+        });
+    }
+    let tam_lectura = adw::SpinRow::builder()
+        .title("Tamaño de letra en Lectura (px; 0 = predeterminado)")
+        .adjustment(&gtk::Adjustment::new(
+            f64::from(estado.tamano_lectura.unwrap_or(0)),
+            0.0,
+            26.0,
+            1.0,
+            2.0,
+            0.0,
+        ))
+        .digits(0)
+        .numeric(true)
+        .build();
+    {
+        let aplicar = aplicar.clone();
+        tam_lectura.connect_value_notify(move |row| {
+            let n = row.value().round() as u8;
+            let val = (n >= 12).then_some(n.min(26));
+            aplicar(&|c| c.tamano_lectura = val);
+        });
+    }
+    let f_codigo = adw::EntryRow::builder()
+        .title("Fuente de Código (vacío: monoespaciada del sistema)")
+        .text(&estado.fuente_codigo)
+        .build();
+    {
+        let aplicar = aplicar.clone();
+        al_escribir(&f_codigo, move |t| {
+            aplicar(&|c| c.fuente_codigo.clone_from(&t));
+        });
+    }
+    let tam_codigo = adw::SpinRow::builder()
+        .title("Tamaño de letra en Código (px; 0 = predeterminado)")
+        .adjustment(&gtk::Adjustment::new(
+            f64::from(estado.tamano_codigo.unwrap_or(0)),
+            0.0,
+            24.0,
+            1.0,
+            2.0,
+            0.0,
+        ))
+        .digits(0)
+        .numeric(true)
+        .build();
+    {
+        let aplicar = aplicar.clone();
+        tam_codigo.connect_value_notify(move |row| {
+            let n = row.value().round() as u8;
+            let val = (n >= 11).then_some(n.min(24));
+            aplicar(&|c| c.tamano_codigo = val);
+        });
+    }
+    let radio = adw::SpinRow::builder()
+        .title("Radio de bordes (px)")
+        .adjustment(&gtk::Adjustment::new(
+            f64::from(estado.radio_bordes.unwrap_or(9)),
+            0.0,
+            18.0,
+            1.0,
+            2.0,
+            0.0,
+        ))
+        .digits(0)
+        .numeric(true)
+        .build();
+    {
+        let aplicar = aplicar.clone();
+        radio.connect_value_notify(move |row| {
+            let n = row.value().round().clamp(0.0, 18.0) as u8;
+            let val = (n != 9).then_some(n);
+            aplicar(&|c| c.radio_bordes = val);
+        });
+    }
+    g_tipo.add(&f_lectura);
+    g_tipo.add(&tam_lectura);
+    g_tipo.add(&f_codigo);
+    g_tipo.add(&tam_codigo);
+    g_tipo.add(&radio);
+    page.add(&g_tipo);
+
+    // 3. Snippets CSS GTK y controles dinámicos `/* @settings */`
+    let g_snip = adw::PreferencesGroup::builder()
+        .title("Snippets CSS GTK (.orbital/estilos/)")
+        .description(if snippets.is_empty() {
+            "Podés agregar archivos .css en .orbital/estilos/ con bloques /* @settings */."
+        } else {
+            "Activá snippets y ajustá sus controles declarados con /* @settings */."
+        })
+        .build();
+    for sn in snippets.iter() {
+        let archivo = sn.archivo.clone();
+        let sw = adw::SwitchRow::builder()
+            .title(&sn.nombre)
+            .subtitle(&sn.archivo)
+            .active(estado.snippets_activos.iter().any(|a| a == &sn.archivo))
+            .build();
+        let aplicar_sw = aplicar.clone();
+        sw.connect_active_notify(move |row| {
+            let on = row.is_active();
+            let a = archivo.clone();
+            aplicar_sw(&|c| {
+                c.snippets_activos.retain(|x| x != &a);
+                if on {
+                    c.snippets_activos.push(a.clone());
+                }
+            });
+        });
+        g_snip.add(&sw);
+        agregar_controles_snippet(&g_snip, sn, &estado, &aplicar);
+    }
+    page.add(&g_snip);
+
+    // 4. Perfil de estilo: exportar / importar / restablecer
+    let g_perfil = adw::PreferencesGroup::builder()
+        .title("Perfil de estilo")
+        .build();
+    let row_copiar = adw::ActionRow::builder()
+        .title("Copiar configuración YAML")
+        .subtitle("Copia el perfil actual al portapapeles para compartirlo o guardarlo")
+        .activatable(true)
+        .build();
+    row_copiar.add_suffix(&gtk::Image::from_icon_name("edit-copy-symbolic"));
+    {
+        let cfg = cfg.clone();
+        let dlg = dialog.clone();
+        row_copiar.connect_activated(move |_| {
+            let y = cfg.borrow().a_yaml();
+            dlg.clipboard().set_text(&y);
+            dlg.add_toast(adw::Toast::new("Perfil de estilo copiado"));
+        });
+    }
+    let row_importar = adw::ActionRow::builder()
+        .title("Importar desde el portapapeles")
+        .subtitle("Aplica un perfil YAML copiado previamente")
+        .activatable(true)
+        .build();
+    row_importar.add_suffix(&gtk::Image::from_icon_name("edit-paste-symbolic"));
+    {
+        let aplicar = aplicar.clone();
+        let dlg = dialog.clone();
+        row_importar.connect_activated(move |_| {
+            let aplicar = aplicar.clone();
+            let dlg = dlg.clone();
+            glib::spawn_future_local(async move {
+                let Ok(Some(txt)) = dlg.clipboard().read_text_future().await else {
+                    dlg.add_toast(adw::Toast::new("El portapapeles no tiene texto"));
+                    return;
+                };
+                match EstilosConfig::desde_yaml(txt.as_str()) {
+                    Ok(nuevo) => {
+                        aplicar(&|c| *c = nuevo.clone());
+                        dlg.add_toast(adw::Toast::new("Perfil de estilo importado"));
+                    }
+                    Err(e) => dlg.add_toast(adw::Toast::new(&format!("Perfil inválido: {e}"))),
+                }
+            });
+        });
+    }
+    let row_reset = adw::ActionRow::builder()
+        .title("Restablecer estilo predeterminado")
+        .subtitle("Vuelve a la paleta Rosa Orbital y tipografía de fábrica")
+        .activatable(true)
+        .build();
+    row_reset.add_suffix(&gtk::Image::from_icon_name("view-refresh-symbolic"));
+    {
+        let aplicar = aplicar.clone();
+        let dlg = dialog.clone();
+        row_reset.connect_activated(move |_| {
+            aplicar(&|c| *c = EstilosConfig::default());
+            dlg.add_toast(adw::Toast::new("Estilo restablecido"));
+        });
+    }
+    g_perfil.add(&row_copiar);
+    g_perfil.add(&row_importar);
+    g_perfil.add(&row_reset);
+    page.add(&g_perfil);
+
+    page
+}
+
+fn agregar_controles_snippet(
+    group: &adw::PreferencesGroup,
+    sn: &orbital_vault::estilos::SnippetEstilo,
+    estado: &orbital_vault::estilos::EstilosConfig,
+    aplicar: &AplicarEstilo,
+) {
+    use orbital_vault::estilos::TipoControlEstilo;
+    for ctrl in &sn.controles {
+        let actual = estado
+            .valores_snippets
+            .get(&ctrl.id)
+            .cloned()
+            .unwrap_or_else(|| ctrl.defecto.clone());
+        let titulo = if ctrl.titulo.is_empty() {
+            ctrl.id.as_str()
+        } else {
+            ctrl.titulo.as_str()
+        };
+        let id = ctrl.id.clone();
+        match &ctrl.tipo {
+            TipoControlEstilo::Encabezado => {
+                let lbl = gtk::Label::builder()
+                    .label(titulo)
+                    .xalign(0.0)
+                    .css_classes(["heading"])
+                    .margin_top(8)
+                    .build();
+                group.add(&lbl);
+            }
+            TipoControlEstilo::Color | TipoControlEstilo::Texto => {
+                let row = adw::EntryRow::builder().title(titulo).text(&actual).build();
+                let ap = aplicar.clone();
+                al_escribir(&row, move |t| {
+                    let id = id.clone();
+                    ap(&|c| {
+                        c.valores_snippets.insert(id.clone(), t.clone());
+                    });
+                });
+                group.add(&row);
+            }
+            TipoControlEstilo::Numero { min, max, .. } => {
+                let val = actual.parse::<f64>().unwrap_or(f64::from(*min));
+                let row = adw::SpinRow::builder()
+                    .title(titulo)
+                    .subtitle(&ctrl.descripcion)
+                    .adjustment(&gtk::Adjustment::new(
+                        val,
+                        f64::from(*min),
+                        f64::from(*max),
+                        1.0,
+                        5.0,
+                        0.0,
+                    ))
+                    .digits(0)
+                    .numeric(true)
+                    .build();
+                let ap = aplicar.clone();
+                row.connect_value_notify(move |r| {
+                    let v = format!("{}", r.value().round() as i32);
+                    let id = id.clone();
+                    ap(&|c| {
+                        c.valores_snippets.insert(id.clone(), v.clone());
+                    });
+                });
+                group.add(&row);
+            }
+            TipoControlEstilo::Elegir(ops) if !ops.is_empty() => {
+                let refs: Vec<&str> = ops.iter().map(String::as_str).collect();
+                let sel = ops.iter().position(|o| *o == actual).unwrap_or(0) as u32;
+                let row = adw::ComboRow::builder()
+                    .title(titulo)
+                    .subtitle(&ctrl.descripcion)
+                    .model(&gtk::StringList::new(&refs))
+                    .selected(sel)
+                    .build();
+                let ap = aplicar.clone();
+                let ops = ops.clone();
+                row.connect_selected_notify(move |r| {
+                    if let Some(v) = ops.get(r.selected() as usize) {
+                        let id = id.clone();
+                        let v = v.clone();
+                        ap(&|c| {
+                            c.valores_snippets.insert(id.clone(), v.clone());
+                        });
+                    }
+                });
+                group.add(&row);
+            }
+            TipoControlEstilo::Interruptor => {
+                let on = matches!(actual.to_ascii_lowercase().as_str(), "true" | "1" | "si");
+                let row = adw::SwitchRow::builder()
+                    .title(titulo)
+                    .subtitle(&ctrl.descripcion)
+                    .active(on)
+                    .build();
+                let ap = aplicar.clone();
+                row.connect_active_notify(move |r| {
+                    let v = if r.is_active() { "true" } else { "false" }.to_owned();
+                    let id = id.clone();
+                    ap(&|c| {
+                        c.valores_snippets.insert(id.clone(), v.clone());
+                    });
+                });
+                group.add(&row);
+            }
+            TipoControlEstilo::Elegir(_) => {}
+        }
+    }
 }
