@@ -252,6 +252,34 @@ impl Window {
             }),
             simple("tabla-pegar-csv", |w| w.0.code_editor.tabla_pegar_csv()),
             simple("tabla-copiar-csv", |w| w.0.code_editor.tabla_copiar_csv()),
+            simple("insertar-plantilla", Window::insertar_plantilla_en_nota),
+            simple("siguiente-hueco-plantilla", |w| {
+                if !w.0.code_editor.siguiente_hueco_plantilla() {
+                    w.toast("No quedan más huecos de plantilla");
+                }
+            }),
+            gio::ActionEntry::builder("alternar-carpeta-plantillas-de")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate({
+                    let this = self.clone();
+                    move |_: &adw::ApplicationWindow, _, param| {
+                        if let Some(rel) = param.and_then(|v| v.get::<String>()) {
+                            this.alternar_carpeta_plantillas(&rel);
+                        }
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("plantilla-carpeta-de")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate({
+                    let this = self.clone();
+                    move |_: &adw::ApplicationWindow, _, param| {
+                        if let Some(rel) = param.and_then(|v| v.get::<String>()) {
+                            this.configurar_plantilla_carpeta(&rel);
+                        }
+                    }
+                })
+                .build(),
             gio::ActionEntry::builder("elegir-icono-de")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate({
@@ -314,6 +342,8 @@ impl Window {
         app.set_accels_for_action("win.ecuacion", &["<Control>m"]);
         app.set_accels_for_action("win.color-texto", &["<Control><Alt>c"]);
         app.set_accels_for_action("win.resaltar-texto", &["<Control><Alt>h"]);
+        app.set_accels_for_action("win.insertar-plantilla", &["<Control><Alt>t"]);
+        app.set_accels_for_action("win.siguiente-hueco-plantilla", &["<Alt>j"]);
     }
 
     pub(super) fn show_shortcuts(&self) {
@@ -518,6 +548,18 @@ impl Window {
             "Tabla: copiar tabla como CSV",
             "tabla-copiar-csv",
             None,
+            true,
+        ),
+        (
+            "Insertar plantilla…",
+            "insertar-plantilla",
+            Some("Ctrl+Alt+T"),
+            true,
+        ),
+        (
+            "Ir al siguiente hueco de plantilla",
+            "siguiente-hueco-plantilla",
+            Some("Alt+J"),
             true,
         ),
         ("Archivar la nota", "archive", Some("Ctrl+Mayús+A"), true),

@@ -486,6 +486,32 @@ impl Vault {
         template: &RelPath,
         ctx: &WriteCtx,
     ) -> Result<(RelPath, Vec<String>), VaultError> {
+        let (path, res) = self.create_from_template_con_params(
+            dir,
+            name,
+            template,
+            std::collections::BTreeMap::new(),
+            String::new(),
+            None,
+            ctx,
+        )?;
+        Ok((path, res.desconocidas))
+    }
+
+    /// Crea una nota desde `template` evaluando el motor completo (066): parámetros definibles,
+    /// secciones condicionales `{{#si}}`, bucles `{{#para}}`, `{{nota:...}}`, `{{dv:...}}`,
+    /// `{{incluir:...}}` y marcadores `{{cursor}}` / `{{cursor:N}}`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_from_template_con_params(
+        &self,
+        dir: Option<&RelPath>,
+        name: &str,
+        template: &RelPath,
+        parametros: std::collections::BTreeMap<String, crate::template::ValorParam>,
+        portapapeles: String,
+        index: Option<&crate::SearchIndex>,
+        ctx: &WriteCtx,
+    ) -> Result<(RelPath, crate::template::ResultadoPlantilla), VaultError> {
         let tpl = self.read_note(template)?;
         let file = format!("{name}.{}", tpl.format.extension());
         let path = match dir {
@@ -499,21 +525,40 @@ impl Vault {
             titulo: name.to_owned(),
             carpeta: dir.map_or_else(String::new, ToString::to_string),
         };
-        let (rendered, unknown) = crate::template::render(&tpl.source, &vars);
-        let note = parse(path.clone(), self.zone(&path), rendered, false)?;
+        let mut tctx = crate::template::ContextoPlantilla::desde_vars(&vars);
+        tctx.hora_completa = format!(
+            "{:02}:{:02}:{:02}",
+            ctx.time.hour, ctx.time.minute, ctx.time.second
+        );
+        tctx.ruta = Some(path.clone());
+        tctx.portapapeles = portapapeles;
+        tctx.parametros = parametros;
+        let mut res = crate::template::render_avanzado(&tpl.source, &tctx, Some(self), index);
+        let note = parse(path.clone(), self.zone(&path), res.texto.clone(), false)?;
         let keep_type = note.kind().is_some_and(|t| t != "plantilla");
         let content = if keep_type {
             note.source
-        } else {
-            edit(
+        } else if note.props.is_some() {
+            let edited = edit(
                 &note,
                 note.type_key(),
                 Some(&PropValue::Text(tpl.format.default_type().to_owned())),
-            )?
+            )?;
+            // Ajustar offsets de cursor si cambió el largo del frontmatter.
+            let delta = edited.len() as isize - res.texto.len() as isize;
+            if delta != 0 {
+                for c in &mut res.cursores {
+                    *c = (*c as isize + delta).max(0) as usize;
+                }
+            }
+            edited
+        } else {
+            note.source
         };
+        res.texto = content.clone();
         safe_write(self.root(), &path, content.as_bytes(), None, ctx)?;
         self.after_create(&path, ctx)?;
-        Ok((path, unknown))
+        Ok((path, res))
     }
 
     /// Abre la nota diaria de hoy, creándola si no existe (FR-025). El nombre sale de

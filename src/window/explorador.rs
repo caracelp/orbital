@@ -219,6 +219,29 @@ impl Window {
             "win.reglas-iconos",
             "",
         ));
+        if carpeta {
+            let cfg_pl = self.config_plantillas();
+            let es_carpeta_pl = cfg_pl.carpeta.as_ref().is_some_and(|c| c.as_str() == rel);
+            let mut m_pl_dir = MenuItem::new(
+                if es_carpeta_pl {
+                    "Dejar de usar como carpeta de plantillas"
+                } else {
+                    "Usar como carpeta de plantillas"
+                },
+                "win.alternar-carpeta-plantillas-de",
+                "",
+            );
+            m_pl_dir.target = Some(rel.to_owned());
+            items.push(m_pl_dir);
+
+            let mut m_pl_auto = MenuItem::new(
+                "Plantilla automática de carpeta…",
+                "win.plantilla-carpeta-de",
+                "",
+            );
+            m_pl_auto.target = Some(rel.to_owned());
+            items.push(m_pl_auto);
+        }
 
         // Google Drive (061b), solo si está conectado o es un marcador.
         if self.drive_activo() || self.drive_es_marcador(rel) {

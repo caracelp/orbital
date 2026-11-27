@@ -230,6 +230,10 @@ struct Inner {
     completion_is_relation: Cell<bool>,
     /// El autocompletado abierto es de íconos en línea `:nombre:` (062).
     completion_is_icon: Cell<bool>,
+    /// El autocompletado abierto es de variables de plantilla `{{...}}` (066).
+    completion_is_template: Cell<bool>,
+    /// Marcas de saltos de cursor de una plantilla recién aplicada (066).
+    template_marks: RefCell<Vec<gtk::TextMark>>,
     /// Bloques de la nota de `[[nota#^` (026): `(nota, bloques)`; `None` mientras se lee.
     completion_bloques: RefCell<Option<(String, Option<BloquesDeNota>)>>,
     /// Bóveda de la que salieron los candidatos de autocompletado. `Weak`: mientras exista, la
@@ -434,6 +438,8 @@ impl Editor {
                 completion_is_marker: Cell::new(false),
                 completion_is_relation: Cell::new(false),
                 completion_is_icon: Cell::new(false),
+                completion_is_template: Cell::new(false),
+                template_marks: RefCell::new(Vec::new()),
                 completion_bloques: RefCell::new(None),
                 completion_vault: RefCell::new(std::sync::Weak::new()),
                 embed_deps: RefCell::new(Vec::new()),
@@ -645,6 +651,7 @@ impl Editor {
                 let is_marker = i.completion_is_marker.get();
                 let is_relation = i.completion_is_relation.get();
                 let is_icon = i.completion_is_icon.get();
+                let is_template = i.completion_is_template.get();
                 i.completion_active_start.set(None);
                 i.completion_dismissed_at.set(Some(start_offset));
                 if is_tag {
@@ -655,6 +662,8 @@ impl Editor {
                     code::insert_relation_completion(&i.buffer, start_offset, &target);
                 } else if is_icon {
                     code::insert_icon_completion(&i.buffer, start_offset, &target);
+                } else if is_template {
+                    code::insert_template_completion(&i.buffer, start_offset, &target);
                 } else {
                     code::insert_link_completion(&i.buffer, &i.view, start_offset, &target);
                 }
@@ -880,6 +889,116 @@ impl Editor {
             .is_some_and(EditSession::has_pending)
             || self.0.saving.get()
             || self.0.visual_pending.get()
+    }
+
+    /// Texto actualmente seleccionado en el editor de Código (vacío si no hay selección).
+    pub fn seleccion_actual(&self) -> String {
+        let buf = &self.0.buffer;
+        buf.selection_bounds()
+            .map(|(a, b)| buf.text(&a, &b, true).to_string())
+            .unwrap_or_default()
+    }
+
+    /// Inserta el texto ya renderizado de una plantilla en el cursor (reemplazando la selección
+    /// si hay una), ubica el cursor en el primer `{{cursor}}` y guarda los siguientes huecos (066).
+    pub fn insertar_texto_plantilla(&self, texto: &str, cursores: &[usize]) {
+        if self.0.mode.get() == View::Lectura {
+            self.set_view(View::Codigo);
+        }
+        let buf = &self.0.buffer;
+        let base_char = if let Some((mut a, mut b)) = buf.selection_bounds() {
+            let off = a.offset();
+            buf.begin_user_action();
+            buf.delete(&mut a, &mut b);
+            let mut at = buf.iter_at_offset(off);
+            buf.insert(&mut at, texto);
+            buf.end_user_action();
+            off
+        } else {
+            let off = buf.cursor_position();
+            buf.begin_user_action();
+            let mut at = buf.iter_at_offset(off);
+            buf.insert(&mut at, texto);
+            buf.end_user_action();
+            off
+        };
+        let offsets: Vec<i32> = cursores
+            .iter()
+            .map(|&byte_off| {
+                let b = byte_off.min(texto.len());
+                let chars = texto
+                    .get(..b)
+                    .map_or_else(|| texto.chars().count(), |s| s.chars().count());
+                base_char + chars as i32
+            })
+            .collect();
+        self.registrar_huecos_char(&offsets);
+        self.0.view.grab_focus();
+    }
+
+    /// Ubica el cursor en el primer `{{cursor}}` tras crear/abrir una nota desde plantilla y
+    /// guarda los huecos restantes para saltar con `Alt+J` (066).
+    pub fn ubicar_cursores_plantilla(&self, cursores: &[usize]) {
+        if cursores.is_empty() {
+            return;
+        }
+        if self.0.mode.get() == View::Lectura {
+            self.set_view(View::Codigo);
+        }
+        let full = self.text();
+        let offsets: Vec<i32> = cursores
+            .iter()
+            .map(|&byte_off| {
+                let b = byte_off.min(full.len());
+                full.get(..b)
+                    .map_or_else(|| full.chars().count(), |s| s.chars().count())
+                    as i32
+            })
+            .collect();
+        self.registrar_huecos_char(&offsets);
+        self.0.view.grab_focus();
+    }
+
+    fn registrar_huecos_char(&self, offsets: &[i32]) {
+        let buf = &self.0.buffer;
+        for m in self.0.template_marks.borrow_mut().drain(..) {
+            buf.delete_mark(&m);
+        }
+        let Some((&primero, resto)) = offsets.split_first() else {
+            return;
+        };
+        for &off in resto {
+            let it = buf.iter_at_offset(off);
+            let mark = buf.create_mark(None, &it, false);
+            self.0.template_marks.borrow_mut().push(mark);
+        }
+        let mut it = buf.iter_at_offset(primero);
+        buf.place_cursor(&it);
+        self.0.view.scroll_to_iter(&mut it, 0.2, false, 0.0, 0.0);
+    }
+
+    /// Salta al siguiente marcador `{{cursor:N}}` de la última plantilla aplicada (066).
+    pub fn siguiente_hueco_plantilla(&self) -> bool {
+        let mark = {
+            let mut marks = self.0.template_marks.borrow_mut();
+            if marks.is_empty() {
+                return false;
+            }
+            marks.remove(0)
+        };
+        let buf = &self.0.buffer;
+        if mark.is_deleted() {
+            return self.siguiente_hueco_plantilla();
+        }
+        if self.0.mode.get() == View::Lectura {
+            self.set_view(View::Codigo);
+        }
+        let mut it = buf.iter_at_mark(&mark);
+        buf.place_cursor(&it);
+        buf.delete_mark(&mark);
+        self.0.view.scroll_to_iter(&mut it, 0.2, false, 0.0, 0.0);
+        self.0.view.grab_focus();
+        true
     }
 
     /// Obtiene el texto actual del buffer de edición.

@@ -531,6 +531,31 @@ impl LinkCompletionPopover {
         self.show_suggestions(matches, "íconos")
     }
 
+    /// Filtra variables y directivas de plantilla `{{...}}` (066).
+    pub fn filter_template_query(&self, query: &str) -> usize {
+        let q = orbital_vault::fold(query.trim());
+        let mut starts = Vec::new();
+        let mut contains = Vec::new();
+        for &(snippet, desc) in orbital_vault::template::SUGERENCIAS_PLANTILLA {
+            let clave = snippet.trim_start_matches("{{").trim_end_matches("}}");
+            let cf = orbital_vault::fold(clave);
+            let df = orbital_vault::fold(desc);
+            let sug = || Suggestion {
+                label: snippet.lines().next().unwrap_or(snippet).to_owned(),
+                detail: desc.to_owned(),
+                target: snippet.to_owned(),
+                icon: None,
+            };
+            if q.is_empty() || cf.starts_with(&q) {
+                starts.push(sug());
+            } else if cf.contains(&q) || df.contains(&q) {
+                contains.push(sug());
+            }
+        }
+        let matches: Vec<Suggestion> = starts.into_iter().chain(contains).take(10).collect();
+        self.show_suggestions(matches, "plantillas")
+    }
+
     fn show_suggestions(&self, matches: Vec<Suggestion>, kind: &str) -> usize {
         self.0
             .list

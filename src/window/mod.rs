@@ -50,6 +50,7 @@ mod listas;
 mod nota;
 mod operaciones;
 mod paneles;
+mod plantillas;
 mod plegado;
 mod propiedades;
 #[cfg(test)]
@@ -128,6 +129,8 @@ struct Inner {
     pending_line: Cell<Option<(RelPath, usize)>>,
     /// Ancla (`encabezado` o `^id`) a mostrar cuando termine de abrirse la nota (026).
     pending_ancla: RefCell<Option<(RelPath, String)>>,
+    /// Marcadores `{{cursor:N}}` a ubicar cuando termine de abrirse una nota recién creada (066).
+    pending_cursores: RefCell<Option<(RelPath, Vec<usize>)>>,
     /// Panel lateral izquierdo: stack de páginas (Archivos, Búsqueda, Etiquetas).
     sidebar_stack: adw::ViewStack,
     /// Panel de búsqueda en toda la bóveda (US1 de la 004).
@@ -208,6 +211,9 @@ struct Inner {
     iconos_escribiendo: Cell<bool>,
     iconos_pendiente: Cell<bool>,
     iconos_sesion: Cell<u64>,
+    /// Plantillas avanzadas (066): `.orbital/plantillas.yaml` (carpeta + reglas por carpeta).
+    plantillas: RefCell<Option<orbital_vault::PlantillasSnapshot>>,
+    plantillas_sesion: Cell<u64>,
 }
 
 /// Ventana de Orbital.
@@ -383,6 +389,7 @@ impl Window {
             graph_gen: Cell::new(0),
             pending_line: Cell::new(None),
             pending_ancla: RefCell::new(None),
+            pending_cursores: RefCell::new(None),
             sidebar_stack,
             search_panel: search_panel.clone(),
             search_index: RefCell::new(None),
@@ -443,6 +450,8 @@ impl Window {
             iconos_escribiendo: Cell::new(false),
             iconos_pendiente: Cell::new(false),
             iconos_sesion: Cell::new(0),
+            plantillas: RefCell::new(None),
+            plantillas_sesion: Cell::new(0),
         }));
         crate::medir_arranque::marca("Window::new: Inner");
         conexiones::conectar(&this, app);

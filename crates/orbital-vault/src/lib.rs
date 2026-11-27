@@ -90,6 +90,10 @@ pub use rename_links::{LinkChange, LinkUpdatePlan};
 pub use saved::{SavedSearch, SavedSearchSnapshot};
 pub use search::{Match, NoteHit, SearchIndex, SearchOptions, SearchResults};
 pub use tags::{TagNode, TagOccurrence, TagTree, extract_tags, inline_fields};
+pub use template::{
+    ContextoPlantilla, ParametroDef, PlantillasConfig, PlantillasSnapshot, ReglaCarpeta,
+    ResultadoPlantilla, TipoParametro, ValorParam,
+};
 pub use vault::{
     Creation, CreationKind, ExternalChange, Layout, OpenAsPlan, Presence, Vault, apply_open_as,
     open, plan_open_as,
