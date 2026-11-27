@@ -2986,4 +2986,91 @@ dibujo: true
             let _ = std::fs::remove_dir_all(&root);
         });
     }
+
+    /// 069: autocompletado inteligente (frontmatter YAML, diccionarios `.orbital/diccionarios/`,
+    /// palabras de la nota actual, enlaces al vuelo y vocabulario de la bóveda).
+    #[test]
+    #[ignore = "requiere GTK/DBus; tools/pruebas-gtk.sh"]
+    fn autocompletado_inteligente_flujo_completo() {
+        let app = app("Complementos069");
+        glib::MainContext::default().block_on(async {
+            let root = std::env::temp_dir()
+                .join(format!("orbital-069-comp-{}", glib::uuid_string_random()));
+            std::fs::create_dir_all(root.join(".orbital/diccionarios")).unwrap();
+            std::fs::write(
+                root.join(".orbital/diccionarios/fisica.tsv"),
+                "termodinámica\tRama de la física\ttermo\n",
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("referencia.md"),
+                "---\nestado: publicado\nautor: Ana\n---\nLa electrodinámica cuántica.\n",
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("borrador.md"),
+                "---\nest\n---\nEstudio de term\n",
+            )
+            .unwrap();
+
+            let w = Window::new(&app);
+            w.present();
+            w.open_path(root.clone()).await;
+            esperar("bóveda e índice cargados", || {
+                w.0.vault.borrow().is_some() && w.0.search_index.borrow().is_some()
+            })
+            .await;
+
+            // Verificar claves de frontmatter, vocabulario y diccionarios desde el índice.
+            let (fm, vocab, dicc) = {
+                let arc = w.0.search_index.borrow().clone().unwrap();
+                let idx = arc.read().unwrap();
+                (
+                    idx.claves_frontmatter(),
+                    idx.vocabulario_boveda(500),
+                    orbital_vault::complementos::cargar_diccionarios(&root),
+                )
+            };
+            assert!(fm.contains_key("estado"), "claves fm: {fm:?}");
+            assert!(
+                vocab.iter().any(|w| w.contains("electrodinamica")),
+                "vocabulario: {vocab:?}"
+            );
+            assert_eq!(dicc.len(), 1);
+
+            // Verificar detección contextual en el buffer de Código.
+            w.show_path("borrador.md");
+            esperar("nota abierta", || {
+                w.0.current_note
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|n| n.path.as_str() == "borrador.md")
+            })
+            .await;
+            let ed = w.0.code_editor.clone();
+            ed.set_view(crate::editor::View::Codigo);
+            let buf = ed.buffer();
+            // Cursor al final de `est` dentro del frontmatter (línea 1).
+            let mut it = buf.start_iter();
+            it.forward_line();
+            it.forward_to_line_end();
+            buf.place_cursor(&it);
+            assert!(matches!(
+                crate::editor::code::frontmatter_query_at_cursor(buf),
+                Some(crate::editor::code::FrontmatterQuery::Clave { prefijo, .. }) if prefijo == "est"
+            ));
+            // Cursor al final de `term` en el cuerpo.
+            buf.place_cursor(&buf.end_iter());
+            let mut back = buf.end_iter();
+            back.backward_char();
+            buf.place_cursor(&back);
+            assert!(matches!(
+                crate::editor::code::word_query_at_cursor(buf, 3),
+                Some((w, _)) if w == "term"
+            ));
+
+            w.0.window.destroy();
+            let _ = std::fs::remove_dir_all(&root);
+        });
+    }
 }

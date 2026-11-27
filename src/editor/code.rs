@@ -4,6 +4,17 @@ use gtk::prelude::*;
 use sourceview5::prelude::*;
 
 static INIT_SCHEME: std::sync::Once = std::sync::Once::new();
+static SMART_COMPLETION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Si está activo el autocompletado inteligente de palabras, diccionarios y frontmatter (069).
+pub fn smart_completion() -> bool {
+    SMART_COMPLETION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Activa o desactiva el autocompletado inteligente (069).
+pub fn set_smart_completion(on: bool) {
+    SMART_COMPLETION.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// Genera la definición XML del esquema de color `orbital-dark`.
 pub fn scheme_xml() -> String {
@@ -749,6 +760,180 @@ pub fn insert_template_completion(buffer: &sourceview5::Buffer, start_offset: i3
     buffer.delete(&mut start_iter, &mut end_iter);
     let mut at = buffer.iter_at_offset(start_offset);
     buffer.insert(&mut at, snippet);
+    buffer.place_cursor(&at);
+    buffer.end_user_action();
+}
+
+/// Contexto de autocompletado dentro del bloque frontmatter YAML (069).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FrontmatterQuery {
+    Clave {
+        prefijo: String,
+        start: i32,
+    },
+    Valor {
+        clave: String,
+        prefijo: String,
+        start: i32,
+    },
+}
+
+/// Detecta si el cursor está dentro del frontmatter YAML (`--- ... ---`) escribiendo una clave
+/// o un valor de propiedad (069).
+pub fn frontmatter_query_at_cursor(buffer: &sourceview5::Buffer) -> Option<FrontmatterQuery> {
+    let cursor = buffer.iter_at_offset(buffer.cursor_position());
+    let full = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+    let region = orbital_vault::props::markdown::locate(full.as_str())?;
+    let before_all = buffer.text(&buffer.start_iter(), &cursor, true);
+    let cursor_byte = before_all.len();
+    if cursor_byte < region.start || cursor_byte > region.end {
+        return None;
+    }
+    let mut line_start = cursor;
+    line_start.set_line_offset(0);
+    let before = buffer.text(&line_start, &cursor, true);
+    let line_str = before.as_str();
+    let trimmed = line_str.trim_start();
+    if trimmed.starts_with('#') || trimmed == "---" {
+        return None;
+    }
+    // Caso valor después de `clave: `
+    if let Some((k, rest)) = line_str.split_once(':') {
+        let clave = k.trim();
+        if clave.is_empty() || clave.contains(' ') {
+            return None;
+        }
+        let val_prefix = rest.trim_start_matches([' ', '\t', '[']);
+        // Si hay una coma (lista inline), autocompletar desde después de la última coma.
+        let (prefijo, after_sep) = match val_prefix.rfind(',') {
+            Some(c) => {
+                let tail = val_prefix[c + 1..].trim_start();
+                let start_in_line = line_str.len() - tail.len();
+                (tail, start_in_line)
+            }
+            None => {
+                let start_in_line = line_str.len() - val_prefix.len();
+                (val_prefix, start_in_line)
+            }
+        };
+        if prefijo.contains(']') {
+            return None;
+        }
+        let char_pos = line_str[..after_sep].chars().count() as i32;
+        return Some(FrontmatterQuery::Valor {
+            clave: clave.to_owned(),
+            prefijo: prefijo.to_owned(),
+            start: line_start.offset() + char_pos,
+        });
+    }
+    // Caso clave nueva (sin sangría y sin `:`).
+    if line_str.starts_with(' ') || line_str.starts_with('\t') || line_str.is_empty() {
+        return None;
+    }
+    if !line_str
+        .chars()
+        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+    {
+        return None;
+    }
+    Some(FrontmatterQuery::Clave {
+        prefijo: line_str.to_owned(),
+        start: line_start.offset(),
+    })
+}
+
+/// Detecta una palabra en curso de al menos `min_chars` letras fuera de frontmatter, cercas de
+/// código, código en línea y URLs (069).
+pub fn word_query_at_cursor(
+    buffer: &sourceview5::Buffer,
+    min_chars: usize,
+) -> Option<(String, i32)> {
+    let cursor = buffer.iter_at_offset(buffer.cursor_position());
+    // Si el siguiente carácter también es letra, el cursor está en medio de una palabra.
+    if cursor.char().is_alphabetic() {
+        return None;
+    }
+    let mut line_start = cursor;
+    line_start.set_line_offset(0);
+    let before = buffer.text(&line_start, &cursor, true);
+    let s = before.as_str();
+    let mut word_start = s.len();
+    for (idx, ch) in s.char_indices().rev() {
+        if ch.is_alphabetic() || ch == '_' || ch == '-' {
+            word_start = idx;
+        } else {
+            break;
+        }
+    }
+    let word = &s[word_start..];
+    if word.chars().count() < min_chars || !word.chars().next().is_some_and(char::is_alphabetic) {
+        return None;
+    }
+    // Evitar URLs, etiquetas, íconos o código en línea.
+    let prefix_before = &s[..word_start];
+    if prefix_before.ends_with(['#', ':', '/', '\\', '`', '{']) {
+        return None;
+    }
+    if prefix_before.bytes().filter(|&b| b == b'`').count() % 2 == 1 {
+        return None;
+    }
+    // Evitar frontmatter y bloques cercados.
+    let full_before = buffer.text(&buffer.start_iter(), &cursor, true);
+    let mut in_fence = false;
+    let mut in_front = false;
+    for (idx, l) in full_before.as_str().lines().enumerate() {
+        let t = l.trim();
+        if idx == 0 && t == "---" {
+            in_front = true;
+            continue;
+        }
+        if in_front {
+            if t == "---" {
+                in_front = false;
+            }
+            continue;
+        }
+        if t.starts_with("```") || t.starts_with("~~~") {
+            in_fence = !in_fence;
+        }
+    }
+    if in_front || in_fence {
+        return None;
+    }
+    let char_pos = s[..word_start].chars().count() as i32;
+    Some((word.to_owned(), line_start.offset() + char_pos))
+}
+
+/// Reemplaza el prefijo desde `start_offset` hasta el cursor por `replacement` (069).
+pub fn insert_word_completion(buffer: &sourceview5::Buffer, start_offset: i32, replacement: &str) {
+    let mut end_iter = buffer.iter_at_offset(buffer.cursor_position());
+    buffer.begin_user_action();
+    let mut start_iter = buffer.iter_at_offset(start_offset);
+    buffer.delete(&mut start_iter, &mut end_iter);
+    let mut at = buffer.iter_at_offset(start_offset);
+    buffer.insert(&mut at, replacement);
+    buffer.place_cursor(&at);
+    buffer.end_user_action();
+}
+
+/// Inserta una clave de frontmatter YAML como `clave: ` (069).
+pub fn insert_frontmatter_key_completion(
+    buffer: &sourceview5::Buffer,
+    start_offset: i32,
+    key: &str,
+) {
+    let mut end_iter = buffer.iter_at_offset(buffer.cursor_position());
+    let tiene_dos_puntos = end_iter.char() == ':';
+    let texto = if tiene_dos_puntos {
+        key.to_owned()
+    } else {
+        format!("{key}: ")
+    };
+    buffer.begin_user_action();
+    let mut start_iter = buffer.iter_at_offset(start_offset);
+    buffer.delete(&mut start_iter, &mut end_iter);
+    let mut at = buffer.iter_at_offset(start_offset);
+    buffer.insert(&mut at, &texto);
     buffer.place_cursor(&at);
     buffer.end_user_action();
 }

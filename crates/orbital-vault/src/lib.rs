@@ -12,6 +12,7 @@ mod bloque_medios;
 pub mod bloques;
 pub mod carrusel;
 pub mod colores;
+pub mod complementos;
 pub mod config;
 pub mod consulta;
 pub mod dataview;

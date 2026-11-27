@@ -39,6 +39,8 @@ pub struct AppState {
     pub window_height: Option<i32>,
     /// Números de línea apagados en la vista Código (054; por defecto se ven).
     pub hide_line_numbers: bool,
+    /// Autocompletado inteligente de palabras/diccionarios/frontmatter apagado (069; por defecto activo).
+    pub disable_smart_completion: bool,
     /// Valores por defecto de la tabla de contenidos (035): los toma un ` ```toc ` que no
     /// escribe esa opción.
     pub toc: orbital_vault::toc::TocDefaults,
@@ -119,6 +121,12 @@ impl AppState {
             PropValue::Text(s) => s == "false",
             _ => false,
         });
+        let disable_smart_completion =
+            find(&entries, "smart_completion").is_some_and(|e| match &e.value {
+                PropValue::Bool(b) => !*b,
+                PropValue::Text(s) => s == "false",
+                _ => false,
+            });
         let toc = toc_from(&entries);
         let indice = indice_from(&entries);
         let text_colors = match find(&entries, "text_colors").map(|e| &e.value) {
@@ -144,6 +152,7 @@ impl AppState {
             window_width,
             window_height,
             hide_line_numbers,
+            disable_smart_completion,
             toc,
             indice,
             text_colors,
@@ -231,6 +240,9 @@ impl AppState {
         }
         if self.hide_line_numbers {
             entries.push(("line_numbers", PropValue::Bool(false)));
+        }
+        if self.disable_smart_completion {
+            entries.push(("smart_completion", PropValue::Bool(false)));
         }
         toc_entries(&self.toc, &mut entries);
         indice_entries(&self.indice, &mut entries);

@@ -293,6 +293,7 @@ impl Window {
         let state = AppState::load();
         // Números de línea en Código (054): en todas las vistas de nota, también las ya armadas.
         editor::code::set_line_numbers(!state.hide_line_numbers);
+        editor::code::set_smart_completion(!state.disable_smart_completion);
         // Valores por defecto de la tabla de contenidos (035).
         editor::reader::set_toc_defaults(state.toc.clone());
         // Y los del índice por etiqueta (036).

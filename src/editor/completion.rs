@@ -230,6 +230,12 @@ struct Inner {
     relation_types: RefCell<Vec<String>>,
     /// SVGs locales en `.orbital/iconos/` para autocompletado `:nombre:` (062).
     local_icons: RefCell<Vec<orbital_vault::SvgLocal>>,
+    /// Claves y valores frecuentes de frontmatter en la bóveda (069).
+    frontmatter_claves: RefCell<std::collections::HashMap<String, Vec<String>>>,
+    /// Vocabulario frecuente de toda la bóveda (069).
+    vocabulario: RefCell<Vec<String>>,
+    /// Diccionarios personalizados en `.orbital/diccionarios/` (069).
+    diccionarios: RefCell<Vec<orbital_vault::complementos::EntradaDiccionario>>,
     on_selected: RefCell<Option<SelectedFn>>,
 }
 
@@ -322,6 +328,9 @@ impl LinkCompletionPopover {
             markers: RefCell::new(Vec::new()),
             relation_types: RefCell::new(base_relation_types(&[])),
             local_icons: RefCell::new(Vec::new()),
+            frontmatter_claves: RefCell::new(std::collections::HashMap::new()),
+            vocabulario: RefCell::new(Vec::new()),
+            diccionarios: RefCell::new(Vec::new()),
             on_selected: RefCell::new(None),
         }));
 
@@ -554,6 +563,67 @@ impl LinkCompletionPopover {
         }
         let matches: Vec<Suggestion> = starts.into_iter().chain(contains).take(10).collect();
         self.show_suggestions(matches, "plantillas")
+    }
+
+    /// Actualiza claves de frontmatter, vocabulario y diccionarios de la bóveda (069).
+    pub fn set_complementos(
+        &self,
+        frontmatter: std::collections::HashMap<String, Vec<String>>,
+        vocabulario: Vec<String>,
+        diccionarios: Vec<orbital_vault::complementos::EntradaDiccionario>,
+    ) {
+        *self.0.frontmatter_claves.borrow_mut() = frontmatter;
+        *self.0.vocabulario.borrow_mut() = vocabulario;
+        *self.0.diccionarios.borrow_mut() = diccionarios;
+    }
+
+    /// Filtra claves o valores de frontmatter YAML (069).
+    pub fn filter_frontmatter_query(&self, clave: Option<&str>, prefijo: &str) -> usize {
+        let mapa = self.0.frontmatter_claves.borrow();
+        let matches: Vec<Suggestion> =
+            orbital_vault::complementos::filtrar_frontmatter(&mapa, clave, prefijo, 8)
+                .into_iter()
+                .map(|(val, detail)| Suggestion {
+                    label: val.clone(),
+                    detail,
+                    target: val,
+                    icon: None,
+                })
+                .collect();
+        self.show_suggestions(matches, "propiedades")
+    }
+
+    /// Filtra palabras (diccionario, nota actual, enlaces a notas y vocabulario de bóveda) (069).
+    pub fn filter_smart_word_query(&self, query: &str, palabras_nota: &[String]) -> usize {
+        let dic = self.0.diccionarios.borrow();
+        let vocab = self.0.vocabulario.borrow();
+        let notas: Vec<(String, String)> = self
+            .0
+            .candidates
+            .borrow()
+            .iter()
+            .map(|c| {
+                let etq = c.title.clone().unwrap_or_else(|| c.stem.clone());
+                (etq, c.target.clone())
+            })
+            .collect();
+        let matches: Vec<Suggestion> = orbital_vault::complementos::buscar_complementos(
+            query,
+            &dic,
+            palabras_nota,
+            &notas,
+            &vocab,
+            8,
+        )
+        .into_iter()
+        .map(|s| Suggestion {
+            label: s.etiqueta,
+            detail: s.detalle,
+            target: s.insercion,
+            icon: None,
+        })
+        .collect();
+        self.show_suggestions(matches, "palabras")
     }
 
     fn show_suggestions(&self, matches: Vec<Suggestion>, kind: &str) -> usize {
