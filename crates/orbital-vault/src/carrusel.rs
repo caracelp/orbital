@@ -48,6 +48,21 @@ pub enum Leyenda {
     Debajo,
 }
 
+/// Tipo de transición entre diapositivas (068).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Transicion {
+    #[default]
+    Desvanecer,
+    Deslizar,
+    Ninguna,
+}
+
+/// Duración predeterminada de la transición en milisegundos.
+pub const DURACION_TRANSICION_MS: u32 = 180;
+
+/// Archivo de notas y dibujos del carrusel en `.orbital/` (068).
+pub const ARCHIVO_CARRUSEL_NOTAS: &str = ".orbital/carrusel-notas.yaml";
+
 /// Las opciones del carrusel.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opciones {
@@ -62,6 +77,20 @@ pub struct Opciones {
     pub ampliada: bool,
     /// Medios por carpeta como máximo.
     pub maximo: usize,
+    /// Zoom y paneo interactivo en línea (068).
+    pub zoom: bool,
+    /// Tipo y duración de la transición entre diapositivas (068).
+    pub transicion: Transicion,
+    pub duracion_transicion: u32,
+    /// Dimensiones explícitas del escenario en píxeles (068).
+    pub ancho: Option<i32>,
+    pub alto: Option<i32>,
+    /// Panel de notas interactivas por diapositiva (068).
+    pub notas: bool,
+    /// Capa de dibujo vectorial sobre imágenes (068).
+    pub dibujo: bool,
+    /// Visualizador de forma de onda en diapositivas de audio (068).
+    pub visualizador: bool,
 }
 
 impl Default for Opciones {
@@ -75,6 +104,14 @@ impl Default for Opciones {
             velocidad: VELOCIDAD,
             ampliada: false,
             maximo: MAXIMO,
+            zoom: false,
+            transicion: Transicion::default(),
+            duracion_transicion: DURACION_TRANSICION_MS,
+            ancho: None,
+            alto: None,
+            notas: false,
+            dibujo: false,
+            visualizador: false,
         }
     }
 }
@@ -86,6 +123,8 @@ pub enum Clase {
     Audio,
     Video,
     Pdf,
+    /// Nota Markdown embebida en el carrusel (068).
+    Nota,
     /// Otro archivo: se muestra como enlace.
     Otro,
 }
@@ -98,6 +137,7 @@ impl Clase {
             Some(crate::medios::Tipo::Audio) => Self::Audio,
             Some(crate::medios::Tipo::Video) => Self::Video,
             None if extension(nombre).as_deref() == Some("pdf") => Self::Pdf,
+            None if matches!(extension(nombre).as_deref(), Some("md" | "markdown")) => Self::Nota,
             None => Self::Otro,
         }
     }
@@ -109,6 +149,7 @@ impl Clase {
             Self::Audio => "Audio",
             Self::Video => "Video",
             Self::Pdf => "PDF",
+            Self::Nota => "Nota",
             Self::Otro => "Archivo",
         }
     }
@@ -215,26 +256,17 @@ pub struct Carrusel {
     pub avisos: Vec<String>,
     /// Ya pasó por [`Vault::resolver_carrusel`].
     pub resuelto: bool,
+    /// Raíz de la bóveda (para leer/guardar `.orbital/carrusel-notas.yaml`, 068).
+    pub raiz_boveda: Option<std::path::PathBuf>,
 }
 
-/// Opciones que pertenecen a funciones posteriores del formato heredado (comparación, zoom,
-/// transiciones, notas, dibujo, visualizador): se aceptan sin aviso y no hacen nada.
+/// Opciones del formato heredado que todavía no aplican (p. ej. modo comparación): se aceptan
+/// sin aviso.
 const POSTERGADAS: &[&str] = &[
-    "transitioneffect",
-    "transitionduration",
     "comparemode",
     "compareorientation",
     "compareinitialposition",
-    "interactivenotes",
-    "enablezoom",
-    "zoom",
-    "drawing",
-    "enabledrawing",
-    "audiovisualizer",
-    "visualizer",
     "lazyload",
-    "width",
-    "height",
 ];
 
 /// Analiza el cuerpo de un codeblock de carrusel. Nunca falla: lo que no entiende va a
@@ -409,6 +441,52 @@ fn aplicar(
             Ok(n) if n > 0 => o.maximo = n.min(MAXIMO_TOPE),
             _ => mal(&mut c.avisos),
         },
+        "zoom" | "enablezoom" => match booleano(valor) {
+            Some(b) => o.zoom = b,
+            None => mal(&mut c.avisos),
+        },
+        "transicion" | "transición" | "transitioneffect" => {
+            o.transicion = match sin_comillas(valor).to_ascii_lowercase().as_str() {
+                "fade" | "desvanecer" | "crossfade" => Transicion::Desvanecer,
+                "slide" | "deslizar" => Transicion::Deslizar,
+                "none" | "ninguna" | "sin" => Transicion::Ninguna,
+                // Efectos heredados (`flip`, `rotate`, etc.) caen suavemente a Desvanecer sin aviso.
+                _ => Transicion::Desvanecer,
+            }
+        }
+        "duraciontransicion" | "duracióntransición" | "transitionduration" => {
+            let s = sin_comillas(valor).trim_end_matches("ms").trim();
+            match s.parse::<u32>() {
+                Ok(ms) => o.duracion_transicion = ms.min(2000),
+                _ => mal(&mut c.avisos),
+            }
+        }
+        "ancho" | "width" => {
+            let s = sin_comillas(valor).trim_end_matches("px").trim();
+            match s.parse::<i32>() {
+                Ok(px) if px > 0 => o.ancho = Some(px.clamp(120, 1600)),
+                _ => mal(&mut c.avisos),
+            }
+        }
+        "alto" | "height" => {
+            let s = sin_comillas(valor).trim_end_matches("px").trim();
+            match s.parse::<i32>() {
+                Ok(px) if px > 0 => o.alto = Some(px.clamp(120, 1200)),
+                _ => mal(&mut c.avisos),
+            }
+        }
+        "notas" | "interactivenotes" => match booleano(valor) {
+            Some(b) => o.notas = b,
+            None => mal(&mut c.avisos),
+        },
+        "dibujo" | "drawing" | "enabledrawing" => match booleano(valor) {
+            Some(b) => o.dibujo = b,
+            None => mal(&mut c.avisos),
+        },
+        "visualizador" | "audiovisualizer" | "visualizer" => match booleano(valor) {
+            Some(b) => o.visualizador = b,
+            None => mal(&mut c.avisos),
+        },
         otra if POSTERGADAS.contains(&otra) => {}
         _ => c
             .avisos
@@ -548,14 +626,25 @@ impl Vault {
             return;
         }
         c.resuelto = true;
+        c.raiz_boveda = Some(self.root().to_path_buf());
         let dir = from.as_str().rsplit_once('/').map_or("", |(d, _)| d);
         for d in &mut c.diapositivas {
-            d.estado = match self.resolve_attachment(from, &d.escrito) {
-                Resolution::Found(path) => Estado::Encontrado {
-                    abs: path.to_path(self.root()),
-                    path,
+            let resuelto = match self.resolve_attachment(from, &d.escrito) {
+                Resolution::Found(path) => Some(path),
+                _ => match self.resolve_wikilink(&d.escrito) {
+                    Resolution::Found(path) => Some(path),
+                    _ => None,
                 },
-                _ => Estado::Faltante,
+            };
+            d.estado = match resuelto {
+                Some(path) => {
+                    d.clase = Clase::de(path.as_str());
+                    Estado::Encontrado {
+                        abs: path.to_path(self.root()),
+                        path,
+                    }
+                }
+                None => Estado::Faltante,
             };
         }
         // Las carpetas, de la última a la primera para que los lugares sigan valiendo.
@@ -711,6 +800,184 @@ style=\"display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));g
     out
 }
 
+// ---------------------------------------------------------------------------
+// Persistencia de notas y trazos por diapositiva (`.orbital/carrusel-notas.yaml`, 068)
+// ---------------------------------------------------------------------------
+
+/// Un trazo vectorial dibujado sobre una imagen (coordenadas normalizadas `[0..1]`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trazo {
+    pub color: String,
+    pub grosor: f32,
+    pub puntos: Vec<(f32, f32)>,
+}
+
+/// Nota de texto y trazos de dibujo asociados a una diapositiva.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnotacionDiapositiva {
+    pub nota: String,
+    pub trazos: Vec<Trazo>,
+}
+
+/// Colección de anotaciones del carrusel persistida en `.orbital/carrusel-notas.yaml`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CarruselAnotaciones {
+    pub entradas: std::collections::BTreeMap<String, AnotacionDiapositiva>,
+}
+
+/// Clave estable para identificar una diapositiva dentro de `.orbital/carrusel-notas.yaml`.
+pub fn clave_anotacion(slider_id: Option<&str>, escrito: &str) -> String {
+    match slider_id.filter(|s| !s.is_empty()) {
+        Some(id) => format!("{id}::{escrito}"),
+        None => escrito.to_owned(),
+    }
+}
+
+impl CarruselAnotaciones {
+    pub fn a_yaml(&self) -> String {
+        let mut out = String::from(
+            "# Orbital: notas y trazos del carrusel (068).\nformat_version: 1\nentradas:\n",
+        );
+        for (clave, anot) in &self.entradas {
+            if anot.nota.trim().is_empty() && anot.trazos.is_empty() {
+                continue;
+            }
+            out.push_str(&format!("  - clave: {}\n", yaml_q(clave)));
+            if !anot.nota.trim().is_empty() {
+                out.push_str(&format!("    nota: {}\n", yaml_q(&anot.nota)));
+            }
+            if !anot.trazos.is_empty() {
+                out.push_str("    trazos:\n");
+                for t in &anot.trazos {
+                    let pts: Vec<String> = t
+                        .puntos
+                        .iter()
+                        .map(|(x, y)| format!("{x:.4},{y:.4}"))
+                        .collect();
+                    out.push_str(&format!(
+                        "      - {}\n",
+                        yaml_q(&format!("{}|{:.1}|{}", t.color, t.grosor, pts.join(";")))
+                    ));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn desde_yaml(text: &str) -> Self {
+        let mut res = Self::default();
+        let mut cur_clave: Option<String> = None;
+        let mut cur_anot = AnotacionDiapositiva::default();
+        let mut en_trazos = false;
+
+        let flush = |res: &mut Self, k: &mut Option<String>, a: &mut AnotacionDiapositiva| {
+            if let Some(clave) = k.take()
+                && (!a.nota.trim().is_empty() || !a.trazos.is_empty())
+            {
+                res.entradas.insert(clave, std::mem::take(a));
+            }
+            *a = AnotacionDiapositiva::default();
+        };
+
+        for raw in text.lines() {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            if let Some(rest) = trimmed.strip_prefix("- clave:") {
+                flush(&mut res, &mut cur_clave, &mut cur_anot);
+                cur_clave = Some(yaml_unq(rest.trim()));
+                en_trazos = false;
+            } else if let Some(rest) = trimmed.strip_prefix("nota:") {
+                cur_anot.nota = yaml_unq(rest.trim());
+                en_trazos = false;
+            } else if trimmed == "trazos:" {
+                en_trazos = true;
+            } else if en_trazos && let Some(rest) = trimmed.strip_prefix("- ") {
+                let s = yaml_unq(rest.trim());
+                let mut partes = s.splitn(3, '|');
+                if let (Some(color), Some(gr), Some(pts_str)) =
+                    (partes.next(), partes.next(), partes.next())
+                {
+                    let grosor = gr.parse::<f32>().unwrap_or(3.0);
+                    let puntos: Vec<(f32, f32)> = pts_str
+                        .split(';')
+                        .filter_map(|p| {
+                            let (x, y) = p.split_once(',')?;
+                            Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))
+                        })
+                        .collect();
+                    if !puntos.is_empty() {
+                        cur_anot.trazos.push(Trazo {
+                            color: color.to_owned(),
+                            grosor,
+                            puntos,
+                        });
+                    }
+                }
+            }
+        }
+        flush(&mut res, &mut cur_clave, &mut cur_anot);
+        res
+    }
+}
+
+fn yaml_q(s: &str) -> String {
+    format!(
+        "\"{}\"",
+        s.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+    )
+}
+
+fn yaml_unq(s: &str) -> String {
+    let t = s.trim();
+    let inner = if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        &t[1..t.len() - 1]
+    } else {
+        t
+    };
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some(o) => {
+                    out.push('\\');
+                    out.push(o);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Lee `.orbital/carrusel-notas.yaml` desde la raíz de la bóveda (si no existe, devuelve vacío).
+pub fn cargar_anotaciones(raiz: &std::path::Path) -> CarruselAnotaciones {
+    std::fs::read_to_string(raiz.join(ARCHIVO_CARRUSEL_NOTAS))
+        .map(|t| CarruselAnotaciones::desde_yaml(&t))
+        .unwrap_or_default()
+}
+
+/// Guarda `.orbital/carrusel-notas.yaml` de forma atómica.
+pub fn guardar_anotaciones(
+    raiz: &std::path::Path,
+    anot: &CarruselAnotaciones,
+) -> std::io::Result<()> {
+    let ruta = raiz.join(ARCHIVO_CARRUSEL_NOTAS);
+    if let Some(p) = ruta.parent() {
+        std::fs::create_dir_all(p)?;
+    }
+    crate::write::atomic_write(&ruta, anot.a_yaml().as_bytes()).map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -818,5 +1085,36 @@ captionMode: below\nautoplay: true\nslideshowSpeed: 3\nenhancedView: true\n---\n
             papel.contains("Audio: <a href=\"file:///v/b.mp3\">b.mp3</a>"),
             "{papel}"
         );
+    }
+
+    #[test]
+    fn opciones_avanzadas_y_anotaciones_yaml() {
+        let c = parse(
+            "zoom: true\ntransicion: deslizar\nduracionTransicion: 250ms\nancho: 600px\nalto: 360\nnotas: true\ndibujo: true\nvisualizador: true\n![[nota.md]]\n![[foto.png]]\n",
+        );
+        assert!(c.avisos.is_empty(), "{:?}", c.avisos);
+        assert!(c.opciones.zoom);
+        assert_eq!(c.opciones.transicion, Transicion::Deslizar);
+        assert_eq!(c.opciones.duracion_transicion, 250);
+        assert_eq!(c.opciones.ancho, Some(600));
+        assert_eq!(c.opciones.alto, Some(360));
+        assert!(c.opciones.notas && c.opciones.dibujo && c.opciones.visualizador);
+        assert_eq!(c.diapositivas[0].clase, Clase::Nota);
+
+        let mut anots = CarruselAnotaciones::default();
+        anots.entradas.insert(
+            clave_anotacion(Some("s1"), "foto.png"),
+            AnotacionDiapositiva {
+                nota: "Línea 1\nLínea 2".into(),
+                trazos: vec![Trazo {
+                    color: "#ff8cc6".into(),
+                    grosor: 3.0,
+                    puntos: vec![(0.1, 0.2), (0.8, 0.9)],
+                }],
+            },
+        );
+        let y = anots.a_yaml();
+        let parsed = CarruselAnotaciones::desde_yaml(&y);
+        assert_eq!(parsed, anots);
     }
 }

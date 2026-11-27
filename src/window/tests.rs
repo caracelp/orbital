@@ -2896,4 +2896,94 @@ API_TOKEN=tok_999
             let _ = std::fs::remove_dir_all(&root);
         });
     }
+
+    /// 068: carrusel avanzado (zoom en línea, transición deslizar, dimensiones, diapositiva de
+    /// nota Markdown, notas por diapositiva y capa de dibujo en `.orbital/carrusel-notas.yaml`).
+    #[test]
+    #[ignore = "requiere GTK/DBus; tools/pruebas-gtk.sh"]
+    fn carrusel_avanzado_flujo_completo() {
+        let app = app("Carrusel068");
+        glib::MainContext::default().block_on(async {
+            let root = std::env::temp_dir().join(format!(
+                "orbital-068-carrusel-{}",
+                glib::uuid_string_random()
+            ));
+            std::fs::create_dir_all(&root).unwrap();
+            // PNG 1x1 mínimo válido.
+            let png_1x1: &[u8] = &[
+                137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0,
+                1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248,
+                255, 255, 63, 0, 5, 254, 2, 254, 167, 53, 129, 132, 0, 0, 0, 0, 73, 69, 78, 68,
+                174, 66, 96, 130,
+            ];
+            std::fs::write(root.join("foto.png"), png_1x1).unwrap();
+            std::fs::write(
+                root.join("ficha.md"),
+                "# Ficha técnica\nContenido de la nota.\n",
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("galeria.md"),
+                "\
+```carrusel
+id: demo
+zoom: true
+transicion: deslizar
+duracionTransicion: 200
+alto: 320
+notas: true
+dibujo: true
+![[foto.png|Foto de prueba]]
+![[ficha]]
+```
+",
+            )
+            .unwrap();
+
+            let w = Window::new(&app);
+            w.present();
+            w.open_path(root.clone()).await;
+            esperar("bóveda cargada", || w.0.vault.borrow().is_some()).await;
+
+            w.show_path("galeria.md");
+            esperar("nota abierta", || {
+                w.0.current_entry
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|e| e.path.as_str() == "galeria.md")
+            })
+            .await;
+
+            let editor = w.0.code_editor.clone();
+            editor.set_view(crate::editor::View::Lectura);
+            // Esperar a que Lectura vuelque el bloque sin avisos de opciones desconocidas.
+            esperar("lectura con carrusel avanzado", || {
+                editor.render_now();
+                let txt = editor.texto_lectura();
+                !txt.contains("Opción desconocida") && !txt.contains("Valor no válido")
+            })
+            .await;
+
+            // Verificar persistencia de anotaciones y que la imagen en disco no se modificó.
+            let mut anots = orbital_vault::carrusel::CarruselAnotaciones::default();
+            anots.entradas.insert(
+                orbital_vault::carrusel::clave_anotacion(Some("demo"), "foto.png"),
+                orbital_vault::carrusel::AnotacionDiapositiva {
+                    nota: "Detalle importante".into(),
+                    trazos: vec![orbital_vault::carrusel::Trazo {
+                        color: "#ff8cc6".into(),
+                        grosor: 3.0,
+                        puntos: vec![(0.2, 0.3), (0.7, 0.8)],
+                    }],
+                },
+            );
+            orbital_vault::carrusel::guardar_anotaciones(&root, &anots).unwrap();
+            let cargadas = orbital_vault::carrusel::cargar_anotaciones(&root);
+            assert_eq!(cargadas, anots);
+            assert_eq!(std::fs::read(root.join("foto.png")).unwrap(), png_1x1);
+
+            w.0.window.destroy();
+            let _ = std::fs::remove_dir_all(&root);
+        });
+    }
 }

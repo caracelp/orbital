@@ -845,11 +845,16 @@ vistaAmpliada: true
   | `recursivo` | `recursive` | también las subcarpetas | `false` |
   | `maximo` | `maxSlides` | medios por carpeta como máximo (hasta 1000) | `100` |
   | `id` | `sliderId` | un nombre para el carrusel | — |
+  | `zoom` | `enableZoom` | zoom y paneo interactivo en imágenes dentro de la nota | `false` |
+  | `transicion` | `transitionEffect` | `desvanecer` (`fade`), `deslizar` (`slide`), `ninguna` (`none`) | `desvanecer` |
+  | `duracionTransicion` | `transitionDuration` | duración de la transición en ms (`0`–`2000`) | `180` |
+  | `ancho` / `alto` | `width` / `height` | dimensiones explícitas del escenario en px | automático |
+  | `notas` | `interactiveNotes` | notas interactivas por diapositiva (en `.orbital/carrusel-notas.yaml`) | `false` |
+  | `dibujo` | `drawing`, `enableDrawing` | anotaciones vectoriales sobre imágenes (en `.orbital/carrusel-notas.yaml`, sin tocar la imagen) | `false` |
+  | `visualizador` | `audioVisualizer`, `visualizer` | visualizador de forma de onda en diapositivas de audio | `false` |
 
   Una opción desconocida o un valor inválido se ignora con un aviso tenue debajo del carrusel
-  («⚠ Opción desconocida ignorada: «color»»). Las opciones heredadas de funciones que Orbital
-  todavía no tiene (transiciones, comparación, zoom, notas, dibujo, visualizador) se aceptan sin
-  aviso y no hacen nada.
+  («⚠ Opción desconocida ignorada: «color»»). También admite diapositivas de notas Markdown (`![[Otra nota]]`) que se leen dentro de una tarjeta desplazable con botón «Abrir nota». Las notas y trazos de dibujo se guardan en `.orbital/carrusel-notas.yaml` (sincronizado con Google Drive) sin ensuciar la nota ni alterar las imágenes.
 - **Fuente por carpeta**: `carpeta: imagenes/tesis` (o un renglón `[[imagenes/tesis/]]`, que pone
   los medios en ese lugar de la lista) suma los archivos de esa carpeta (relativa a la raíz, a la
   carpeta de la nota o a `wiki/`), en orden alfabético sin distinguir mayúsculas, después de lo

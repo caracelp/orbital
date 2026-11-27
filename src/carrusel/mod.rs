@@ -15,10 +15,13 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use orbital_vault::carrusel::{Carrusel, Clase, Diapositiva, Leyenda, Posicion};
+use orbital_vault::carrusel::{
+    Carrusel, CarruselAnotaciones, Clase, Diapositiva, Leyenda, Posicion, Transicion,
+};
 
 use crate::imagenes;
 
+pub mod anotaciones;
 pub mod zoom;
 
 /// Abrir un enlace (un PDF en su visor), relativo a la nota del carrusel.
@@ -30,8 +33,6 @@ pub type IrAlEmbedFn = Rc<dyn Fn(usize)>;
 /// Alto y ancho de las miniaturas.
 const MINI_ANCHO: i32 = 96;
 const MINI_ALTO: i32 = 64;
-/// Duración del fundido entre diapositivas.
-const FUNDIDO_MS: u32 = 180;
 
 /// En la nota o en su propia ventana a pantalla completa.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -75,6 +76,17 @@ struct Inner {
     /// «Ir al embed» (solo en el visor abierto desde la galería lateral, 034).
     embed: Option<gtk::Button>,
     al_embed: RefCell<Option<IrAlEmbedFn>>,
+    /// Índice anterior para elegir dirección de deslizamiento (`Transicion::Deslizar`, 068).
+    indice_previo: Cell<usize>,
+    /// Anotaciones (notas + trazos) cargadas desde `.orbital/carrusel-notas.yaml` (068).
+    anotaciones: RefCell<CarruselAnotaciones>,
+    /// Entrada de nota interactiva por diapositiva (068).
+    nota_entry: Option<gtk::Entry>,
+    nota_cargando: Cell<bool>,
+    /// Controles y capa de dibujo sobre imágenes (068).
+    dibujo_activo: Cell<bool>,
+    dibujo_color: RefCell<String>,
+    dibujo_capa: RefCell<Option<anotaciones::CapaDibujo>>,
 }
 
 /// El panel con el nombre, las medidas, el tamaño y la fecha del archivo vigente.
@@ -157,8 +169,16 @@ impl Vista {
             raiz.set_vexpand(true);
         }
         let escenario = gtk::Stack::builder()
-            .transition_type(gtk::StackTransitionType::Crossfade)
-            .transition_duration(FUNDIDO_MS)
+            .transition_type(match o.transicion {
+                Transicion::Desvanecer => gtk::StackTransitionType::Crossfade,
+                Transicion::Deslizar => gtk::StackTransitionType::SlideLeft,
+                Transicion::Ninguna => gtk::StackTransitionType::None,
+            })
+            .transition_duration(if o.transicion == Transicion::Ninguna {
+                0
+            } else {
+                o.duracion_transicion
+            })
             .hhomogeneous(false)
             .vhomogeneous(false)
             .hexpand(true)
@@ -267,6 +287,67 @@ impl Vista {
             barra.append(p);
         }
         let ampliada = o.ampliada || modo == Modo::PantallaCompleta;
+        let zoom_botones = (o.zoom && modo == Modo::EnLinea).then(|| {
+            let b_menos = gtk::Button::builder()
+                .icon_name("zoom-out-symbolic")
+                .tooltip_text("Alejar (−)")
+                .css_classes(["flat"])
+                .build();
+            b_menos.update_property(&[gtk::accessible::Property::Label("Alejar imagen")]);
+            let b_cero = gtk::Button::builder()
+                .icon_name("zoom-original-symbolic")
+                .tooltip_text("Ajustar zoom (0)")
+                .css_classes(["flat"])
+                .build();
+            b_cero.update_property(&[gtk::accessible::Property::Label("Ajustar imagen")]);
+            let b_mas = gtk::Button::builder()
+                .icon_name("zoom-in-symbolic")
+                .tooltip_text("Acercar (+)")
+                .css_classes(["flat"])
+                .build();
+            b_mas.update_property(&[gtk::accessible::Property::Label("Acercar imagen")]);
+            barra.append(&b_menos);
+            barra.append(&b_cero);
+            barra.append(&b_mas);
+            (b_menos, b_cero, b_mas)
+        });
+        let dibujo_botones = o.dibujo.then(|| {
+            let b_dib = gtk::ToggleButton::builder()
+                .icon_name("document-edit-symbolic")
+                .tooltip_text("Dibujar sobre la imagen")
+                .css_classes(["flat"])
+                .build();
+            b_dib.update_property(&[gtk::accessible::Property::Label(
+                "Activar dibujo sobre la imagen",
+            )]);
+            let colores: Vec<&str> = anotaciones::COLORES_DIBUJO
+                .iter()
+                .map(|(n, _)| *n)
+                .collect();
+            let dd_color = gtk::DropDown::from_strings(&colores);
+            dd_color.set_tooltip_text(Some("Color del trazo"));
+            dd_color.update_property(&[gtk::accessible::Property::Label("Color del trazo")]);
+            let b_deshacer = gtk::Button::builder()
+                .icon_name("edit-undo-symbolic")
+                .tooltip_text("Deshacer último trazo")
+                .css_classes(["flat"])
+                .build();
+            b_deshacer
+                .update_property(&[gtk::accessible::Property::Label("Deshacer último trazo")]);
+            let b_limpiar = gtk::Button::builder()
+                .icon_name("edit-clear-symbolic")
+                .tooltip_text("Borrar trazos de esta diapositiva")
+                .css_classes(["flat"])
+                .build();
+            b_limpiar.update_property(&[gtk::accessible::Property::Label(
+                "Borrar trazos de esta diapositiva",
+            )]);
+            barra.append(&b_dib);
+            barra.append(&dd_color);
+            barra.append(&b_deshacer);
+            barra.append(&b_limpiar);
+            (b_dib, dd_color, b_deshacer, b_limpiar)
+        });
         let copiar = gtk::Button::builder()
             .icon_name("edit-copy-symbolic")
             .tooltip_text("Copiar embed")
@@ -332,7 +413,16 @@ impl Vista {
         }
         raiz.append(&centro);
         raiz.append(&leyenda_debajo);
-        if n > 1 || ampliada {
+        let nota_entry = o.notas.then(|| {
+            let e = gtk::Entry::builder()
+                .placeholder_text("Nota sobre esta diapositiva…")
+                .hexpand(true)
+                .build();
+            e.update_property(&[gtk::accessible::Property::Label("Nota de la diapositiva")]);
+            raiz.append(&e);
+            e
+        });
+        if n > 1 || ampliada || o.zoom || o.dibujo {
             raiz.append(&barra);
         }
         if let Some(m) = &miniaturas
@@ -340,15 +430,24 @@ impl Vista {
         {
             raiz.append(&m.scroller);
         }
+        let ancho_base = o.ancho.unwrap_or(ancho);
         let ancho_escenario = if horizontal && miniaturas.is_some() {
-            ancho - MINI_ANCHO - 30
+            ancho_base - MINI_ANCHO - 30
         } else {
-            ancho
+            ancho_base
         };
+        let alto_escenario = o.alto.unwrap_or_else(|| alto_en_linea(ancho_base));
+        let anot_iniciales = c
+            .raiz_boveda
+            .as_deref()
+            .filter(|_| o.notas || o.dibujo)
+            .map(orbital_vault::carrusel::cargar_anotaciones)
+            .unwrap_or_default();
         let this = Self(Rc::new(Inner {
             modo,
             abrir,
             indice: Cell::new(indice.min(n.saturating_sub(1))),
+            indice_previo: Cell::new(indice.min(n.saturating_sub(1))),
             raiz: raiz.downgrade(),
             escenario,
             anterior,
@@ -359,7 +458,7 @@ impl Vista {
             pausa,
             miniaturas,
             ancho: Cell::new(ancho_escenario.max(120)),
-            alto: Cell::new(alto_en_linea(ancho)),
+            alto: Cell::new(alto_escenario),
             pausado: Cell::new(false),
             en_vista: Cell::new(modo == Modo::PantallaCompleta),
             reloj: RefCell::new(None),
@@ -370,12 +469,94 @@ impl Vista {
             info,
             embed,
             al_embed: RefCell::new(None),
+            anotaciones: RefCell::new(anot_iniciales),
+            nota_entry,
+            nota_cargando: Cell::new(false),
+            dibujo_activo: Cell::new(false),
+            dibujo_color: RefCell::new(anotaciones::COLORES_DIBUJO[0].1.to_owned()),
+            dibujo_capa: RefCell::new(None),
             c,
         }));
         if modo == Modo::EnLinea {
-            this.0.escenario.set_size_request(-1, this.0.alto.get());
+            let w_req = this.0.c.opciones.ancho.unwrap_or(-1);
+            this.0.escenario.set_size_request(w_req, this.0.alto.get());
         }
         this.conectar(&copiar, &completa);
+        if let Some((b_menos, b_cero, b_mas)) = zoom_botones {
+            let d = Rc::downgrade(&this.0);
+            b_menos.connect_clicked(move |_| {
+                if let Some(i) = d.upgrade()
+                    && let Some(z) = i.zoom.borrow().clone()
+                {
+                    z.tecla(gdk::Key::minus);
+                }
+            });
+            let d = Rc::downgrade(&this.0);
+            b_cero.connect_clicked(move |_| {
+                if let Some(i) = d.upgrade()
+                    && let Some(z) = i.zoom.borrow().clone()
+                {
+                    z.tecla(gdk::Key::_0);
+                }
+            });
+            let d = Rc::downgrade(&this.0);
+            b_mas.connect_clicked(move |_| {
+                if let Some(i) = d.upgrade()
+                    && let Some(z) = i.zoom.borrow().clone()
+                {
+                    z.tecla(gdk::Key::plus);
+                }
+            });
+        }
+        if let Some((b_dib, dd_color, b_deshacer, b_limpiar)) = dibujo_botones {
+            let d = Rc::downgrade(&this.0);
+            b_dib.connect_toggled(move |b| {
+                if let Some(i) = d.upgrade() {
+                    i.dibujo_activo.set(b.is_active());
+                    if let Some(c) = i.dibujo_capa.borrow().as_ref() {
+                        c.set_activo(b.is_active());
+                    }
+                }
+            });
+            let d = Rc::downgrade(&this.0);
+            dd_color.connect_selected_notify(move |dd| {
+                if let Some(i) = d.upgrade()
+                    && let Some(&(_, hex)) = anotaciones::COLORES_DIBUJO.get(dd.selected() as usize)
+                {
+                    *i.dibujo_color.borrow_mut() = hex.to_owned();
+                    if let Some(c) = i.dibujo_capa.borrow().as_ref() {
+                        c.set_color(hex);
+                    }
+                }
+            });
+            let d = Rc::downgrade(&this.0);
+            b_deshacer.connect_clicked(move |_| {
+                if let Some(i) = d.upgrade()
+                    && let Some(c) = i.dibujo_capa.borrow().as_ref()
+                {
+                    c.deshacer();
+                }
+            });
+            let d = Rc::downgrade(&this.0);
+            b_limpiar.connect_clicked(move |_| {
+                if let Some(i) = d.upgrade()
+                    && let Some(c) = i.dibujo_capa.borrow().as_ref()
+                {
+                    c.limpiar();
+                }
+            });
+        }
+        if let Some(entry) = &this.0.nota_entry {
+            let d = Rc::downgrade(&this.0);
+            entry.connect_changed(move |e| {
+                let Some(i) = d.upgrade() else { return };
+                if i.nota_cargando.get() {
+                    return;
+                }
+                let v = Vista(i);
+                v.guardar_nota_actual(e.text().to_string());
+            });
+        }
         // El widget es dueño del carrusel: se libera con él.
         // SAFETY: la clave es propia de este módulo y solo se guarda un `Rc<Inner>`.
         unsafe { raiz.set_data("orbital-carrusel", this.0.clone()) };
@@ -576,14 +757,17 @@ impl Vista {
         }
         let n = self.0.c.diapositivas.len();
         let i = self.0.indice.get();
-        // A pantalla completa: zoom, información y pase automático.
-        if self.0.modo == Modo::PantallaCompleta {
+        // Zoom por teclado (+, -, 0) tanto a pantalla completa como con `zoom: true` en línea.
+        if self.0.modo == Modo::PantallaCompleta || self.0.c.opciones.zoom {
             let z = self.0.zoom.borrow().clone();
             if let Some(z) = z
                 && z.tecla(k)
             {
                 return glib::Propagation::Stop;
             }
+        }
+        // A pantalla completa: información, ir al embed y pase automático.
+        if self.0.modo == Modo::PantallaCompleta {
             match k {
                 Key::i | Key::I => {
                     if let Some(info) = &self.0.info {
@@ -639,9 +823,11 @@ impl Vista {
             return;
         }
         let n = n.min(total - 1);
-        if n == self.0.indice.get() && self.0.escenario.visible_child().is_some() {
+        let prev = self.0.indice.get();
+        if n == prev && self.0.escenario.visible_child().is_some() {
             return;
         }
+        self.0.indice_previo.set(prev);
         self.0.indice.set(n);
         self.mostrar(n, true);
     }
@@ -655,18 +841,43 @@ impl Vista {
             return;
         };
         *i.zoom.borrow_mut() = None;
+        *i.dibujo_capa.borrow_mut() = None;
         let pagina = self.pagina(d, n);
-        // El nombre de cada página es único: el fundido va de la vieja a la nueva.
+        // El nombre de cada página es único: la transición va de la vieja a la nueva.
         let nombre = format!("d{n}-{}", glib::monotonic_time());
-        i.escenario.set_transition_type(if fundido && total > 1 {
-            gtk::StackTransitionType::Crossfade
+        let trans = if fundido && total > 1 {
+            match i.c.opciones.transicion {
+                Transicion::Desvanecer => gtk::StackTransitionType::Crossfade,
+                Transicion::Deslizar => {
+                    if n >= i.indice_previo.get() {
+                        gtk::StackTransitionType::SlideLeft
+                    } else {
+                        gtk::StackTransitionType::SlideRight
+                    }
+                }
+                Transicion::Ninguna => gtk::StackTransitionType::None,
+            }
         } else {
             gtk::StackTransitionType::None
-        });
+        };
+        i.escenario.set_transition_type(trans);
         i.escenario.add_named(&pagina, Some(&nombre));
         i.escenario.set_visible_child(&pagina);
         if !i.escenario.is_transition_running() {
             limpiar_escenario(&i.escenario);
+        }
+        if let Some(entry) = &i.nota_entry {
+            let clave = self.clave_diapositiva(d);
+            let txt = i
+                .anotaciones
+                .borrow()
+                .entradas
+                .get(&clave)
+                .map(|a| a.nota.clone())
+                .unwrap_or_default();
+            i.nota_cargando.set(true);
+            entry.set_text(&txt);
+            i.nota_cargando.set(false);
         }
         i.contador.set_label(&format!("{} de {total}", n + 1));
         let leyenda = d.leyenda.as_deref().unwrap_or("");
@@ -817,8 +1028,9 @@ impl Vista {
         match d.clase {
             Clase::Imagen => {
                 let alt = d.leyenda.as_deref().unwrap_or_else(|| d.nombre());
-                // A pantalla completa, ampliable; en la nota, una imagen común.
-                let pic = if i.modo == Modo::PantallaCompleta {
+                // Ampliable a pantalla completa o en línea si `zoom: true` (068).
+                let usar_zoom = i.modo == Modo::PantallaCompleta || i.c.opciones.zoom;
+                let (contenido, pic): (gtk::Widget, gtk::Picture) = if usar_zoom {
                     let debil = Rc::downgrade(&self.0);
                     let z = zoom::Zoom::nueva(
                         abs.to_path_buf(),
@@ -832,10 +1044,10 @@ impl Vista {
                             }
                         }),
                     );
-                    caja.append(z.widget());
+                    let w = z.widget().clone().upcast();
                     let p = z.picture().clone();
                     *i.zoom.borrow_mut() = Some(z);
-                    p
+                    (w, p)
                 } else {
                     let p = gtk::Picture::builder()
                         .can_shrink(true)
@@ -844,9 +1056,39 @@ impl Vista {
                         .vexpand(true)
                         .build();
                     p.set_alternative_text(Some(alt));
-                    caja.append(&p);
-                    p
+                    (p.clone().upcast(), p)
                 };
+                if i.c.opciones.dibujo {
+                    let clave = self.clave_diapositiva(d);
+                    let trazos_ini = i
+                        .anotaciones
+                        .borrow()
+                        .entradas
+                        .get(&clave)
+                        .map(|a| a.trazos.clone())
+                        .unwrap_or_default();
+                    let debil = Rc::downgrade(&self.0);
+                    let capa = anotaciones::CapaDibujo::nueva(
+                        trazos_ini,
+                        Rc::new(move |trazos| {
+                            if let Some(inner) = debil.upgrade() {
+                                Vista(inner).guardar_trazos(&clave, trazos);
+                            }
+                        }),
+                    );
+                    capa.set_color(&i.dibujo_color.borrow());
+                    capa.set_activo(i.dibujo_activo.get());
+                    let overlay = gtk::Overlay::builder()
+                        .child(&contenido)
+                        .hexpand(true)
+                        .vexpand(true)
+                        .build();
+                    overlay.add_overlay(capa.widget());
+                    *i.dibujo_capa.borrow_mut() = Some(capa);
+                    caja.append(&overlay);
+                } else {
+                    caja.append(&contenido);
+                }
                 let (w, h) = self.medida_imagen();
                 let debil = pic.downgrade();
                 let nombre = d.nombre().to_owned();
@@ -857,7 +1099,9 @@ impl Vista {
                         Some(t) => pic.set_paintable(Some(&t)),
                         None => {
                             if let Some(c) = caja_d.upgrade() {
-                                c.remove(&pic);
+                                while let Some(ch) = c.first_child() {
+                                    c.remove(&ch);
+                                }
                                 c.append(&tarjeta(
                                     "image-missing-symbolic",
                                     &format!("No se pudo abrir la imagen «{nombre}»"),
@@ -874,6 +1118,13 @@ impl Vista {
                 } else {
                     orbital_vault::medios::Tipo::Audio
                 };
+                if d.clase == Clase::Audio && i.c.opciones.visualizador {
+                    let onda = anotaciones::onda_audio(abs.to_path_buf());
+                    onda.set_margin_start(16);
+                    onda.set_margin_end(16);
+                    onda.set_margin_top(12);
+                    caja.append(&onda);
+                }
                 let r = crate::medios::reproductor(
                     abs,
                     tipo,
@@ -893,6 +1144,65 @@ impl Vista {
                 r.set_valign(gtk::Align::Center);
                 r.set_vexpand(true);
                 caja.append(&r);
+            }
+            Clase::Nota => {
+                let texto_nota = std::fs::read_to_string(abs).unwrap_or_default();
+                let cuerpo = match orbital_vault::props::markdown::locate(&texto_nota) {
+                    Some(r) => {
+                        let after = &texto_nota[r.end..];
+                        after.find('\n').map_or("", |p| &after[p + 1..]).trim()
+                    }
+                    None => texto_nota.trim(),
+                };
+                let titulo = gtk::Label::builder()
+                    .label(d.leyenda.as_deref().unwrap_or_else(|| d.nombre()))
+                    .xalign(0.0)
+                    .css_classes(["title-3"])
+                    .build();
+                let lbl = gtk::Label::builder()
+                    .label(if cuerpo.is_empty() {
+                        "(Nota vacía)"
+                    } else {
+                        cuerpo
+                    })
+                    .xalign(0.0)
+                    .yalign(0.0)
+                    .wrap(true)
+                    .wrap_mode(gtk::pango::WrapMode::WordChar)
+                    .selectable(true)
+                    .build();
+                let inner_box = gtk::Box::builder()
+                    .orientation(gtk::Orientation::Vertical)
+                    .spacing(8)
+                    .margin_top(14)
+                    .margin_bottom(14)
+                    .margin_start(18)
+                    .margin_end(18)
+                    .build();
+                inner_box.append(&titulo);
+                inner_box.append(&lbl);
+                if let Some(enlace) = d.enlace.clone() {
+                    let b = gtk::Button::builder()
+                        .label("Abrir nota")
+                        .css_classes(["pill"])
+                        .halign(gtk::Align::Start)
+                        .build();
+                    let d_vista = Rc::downgrade(&self.0);
+                    b.connect_clicked(move |_| {
+                        if let Some(i) = d_vista.upgrade() {
+                            (i.abrir)(&enlace);
+                        }
+                    });
+                    inner_box.append(&b);
+                }
+                let sw = gtk::ScrolledWindow::builder()
+                    .hscrollbar_policy(gtk::PolicyType::Never)
+                    .vscrollbar_policy(gtk::PolicyType::Automatic)
+                    .hexpand(true)
+                    .vexpand(true)
+                    .child(&inner_box)
+                    .build();
+                caja.append(&sw);
             }
             Clase::Pdf => {
                 let b = gtk::Button::builder()
@@ -933,6 +1243,42 @@ impl Vista {
             }
         }
         caja.upcast()
+    }
+
+    fn clave_diapositiva(&self, d: &Diapositiva) -> String {
+        orbital_vault::carrusel::clave_anotacion(self.0.c.opciones.id.as_deref(), &d.escrito)
+    }
+
+    fn guardar_nota_actual(&self, texto: String) {
+        let Some(d) = self.0.c.diapositivas.get(self.0.indice.get()) else {
+            return;
+        };
+        let clave = self.clave_diapositiva(d);
+        {
+            let mut anots = self.0.anotaciones.borrow_mut();
+            let entry = anots.entradas.entry(clave).or_default();
+            entry.nota = texto;
+        }
+        self.persistir_anotaciones();
+    }
+
+    fn guardar_trazos(&self, clave: &str, trazos: Vec<orbital_vault::carrusel::Trazo>) {
+        {
+            let mut anots = self.0.anotaciones.borrow_mut();
+            let entry = anots.entradas.entry(clave.to_owned()).or_default();
+            entry.trazos = trazos;
+        }
+        self.persistir_anotaciones();
+    }
+
+    fn persistir_anotaciones(&self) {
+        let Some(raiz) = self.0.c.raiz_boveda.clone() else {
+            return;
+        };
+        let copia = self.0.anotaciones.borrow().clone();
+        gtk::gio::spawn_blocking(move || {
+            let _ = orbital_vault::carrusel::guardar_anotaciones(&raiz, &copia);
+        });
     }
 
     fn copiar(&self) {
@@ -1372,6 +1718,7 @@ fn icono_de(c: Clase) -> &'static str {
         Clase::Audio => "audio-x-generic-symbolic",
         Clase::Video => "video-x-generic-symbolic",
         Clase::Pdf => "x-office-document-symbolic",
+        Clase::Nota => "text-x-generic-symbolic",
         Clase::Otro => "text-x-generic-symbolic",
     }
 }
