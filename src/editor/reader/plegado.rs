@@ -182,6 +182,7 @@ fn hojas(b: &Block, fija: Option<u32>, out: &mut Vec<(u32, String)>) {
             .iter()
             .chain(&f.answer)
             .for_each(|b| hojas(b, fija, out)),
+        BlockKind::Spoiler(sp) => sp.body.iter().for_each(|b| hojas(b, fija, out)),
         BlockKind::Generated(_) | BlockKind::Rule | BlockKind::FootnoteDefinition { .. } => {}
     }
 }

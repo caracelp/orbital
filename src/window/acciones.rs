@@ -258,6 +258,14 @@ impl Window {
                     w.toast("No quedan más huecos de plantilla");
                 }
             }),
+            simple("alternar-spoilers", |w| {
+                let visibles = w.0.code_editor.alternar_spoilers();
+                w.toast(if visibles {
+                    "Spoilers visibles"
+                } else {
+                    "Spoilers ocultos"
+                });
+            }),
             gio::ActionEntry::builder("alternar-carpeta-plantillas-de")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate({
@@ -344,6 +352,7 @@ impl Window {
         app.set_accels_for_action("win.resaltar-texto", &["<Control><Alt>h"]);
         app.set_accels_for_action("win.insertar-plantilla", &["<Control><Alt>t"]);
         app.set_accels_for_action("win.siguiente-hueco-plantilla", &["<Alt>j"]);
+        app.set_accels_for_action("win.alternar-spoilers", &["<Control><Alt>s"]);
     }
 
     pub(super) fn show_shortcuts(&self) {
@@ -560,6 +569,12 @@ impl Window {
             "Ir al siguiente hueco de plantilla",
             "siguiente-hueco-plantilla",
             Some("Alt+J"),
+            true,
+        ),
+        (
+            "Mostrar u ocultar todos los spoilers",
+            "alternar-spoilers",
+            Some("Ctrl+Alt+S"),
             true,
         ),
         ("Archivar la nota", "archive", Some("Ctrl+Mayús+A"), true),

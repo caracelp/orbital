@@ -977,6 +977,11 @@ impl Editor {
         self.0.view.scroll_to_iter(&mut it, 0.2, false, 0.0, 0.0);
     }
 
+    /// Muestra u oculta todos los spoilers de la vista Lectura/Dividida (067).
+    pub fn alternar_spoilers(&self) -> bool {
+        self.0.reader.alternar_spoilers()
+    }
+
     /// Salta al siguiente marcador `{{cursor:N}}` de la última plantilla aplicada (066).
     pub fn siguiente_hueco_plantilla(&self) -> bool {
         let mark = {

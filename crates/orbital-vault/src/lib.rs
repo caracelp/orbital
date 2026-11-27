@@ -50,6 +50,7 @@ pub mod saved;
 pub mod scan;
 pub mod search;
 pub mod session;
+pub mod spoilers;
 pub mod tablas;
 pub mod tags;
 pub mod tarjetas;

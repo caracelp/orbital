@@ -58,6 +58,9 @@ impl Vault {
                     self.expand(&mut f.question, visited, depth, deps);
                     self.expand(&mut f.answer, visited, depth, deps);
                 }
+                BlockKind::Spoiler(sp) => {
+                    self.expand(&mut sp.body, visited, depth, deps);
+                }
                 BlockKind::List { items, .. } => {
                     for item in items {
                         self.expand(&mut item.blocks, visited, depth, deps);
@@ -391,6 +394,9 @@ pub fn fingerprint(block: &Block) -> u64 {
                     walk(&f.question, acc);
                     walk(&f.answer, acc);
                 }
+                BlockKind::Spoiler(sp) => {
+                    walk(&sp.body, acc);
+                }
                 BlockKind::List { items, .. } => {
                     for i in items {
                         walk(&i.blocks, acc);
@@ -689,6 +695,31 @@ fn blocks_html(out: &mut String, blocks: &[Block], href: &dyn Fn(&RelPath) -> St
                 blocks_html(out, &f.answer, href);
                 out.push_str("</details></div>");
             }
+            BlockKind::Spoiler(sp) => {
+                out.push_str("<details class=\"orbital-spoiler\"><summary>Spoiler</summary>");
+                match sp.kind {
+                    crate::spoilers::SpoilerKind::Texto => {
+                        out.push_str("<pre><code>");
+                        out.push_str(&escape(&sp.raw));
+                        out.push_str("</code></pre>");
+                    }
+                    crate::spoilers::SpoilerKind::Markdown => {
+                        blocks_html(out, &sp.body, href);
+                    }
+                    crate::spoilers::SpoilerKind::Env => {
+                        out.push_str("<table><tbody>");
+                        for (k, v) in &sp.env {
+                            out.push_str("<tr><th>");
+                            out.push_str(&escape(k));
+                            out.push_str("</th><td><code>");
+                            out.push_str(&escape(v));
+                            out.push_str("</code></td></tr>");
+                        }
+                        out.push_str("</tbody></table>");
+                    }
+                }
+                out.push_str("</details>");
+            }
         }
     }
 }
@@ -803,6 +834,11 @@ fn inlines_html(out: &mut String, inlines: &[crate::render::Inline]) {
                 out.push_str("<code>= ");
                 out.push_str(&escape(expr));
                 out.push_str("</code>");
+            }
+            Inline::Spoiler(c) => {
+                out.push_str("<span class=\"orbital-inline-spoiler\" style=\"background:#2f2638;padding:0 4px;border-radius:3px\">");
+                inlines_html(out, c);
+                out.push_str("</span>");
             }
         }
     }
