@@ -136,6 +136,29 @@ fn editor_group(persist: bool) -> adw::PreferencesGroup {
         }
     });
     group.add(&numbers);
+    let smart = adw::SwitchRow::builder()
+        .title("Autocompletado inteligente")
+        .subtitle("Sugerir palabras de la nota, vocabulario de la bóveda, diccionarios, enlaces al vuelo y frontmatter")
+        .active(crate::editor::code::smart_completion())
+        .build();
+    smart.connect_active_notify(move |row| {
+        let on = row.is_active();
+        if on == crate::editor::code::smart_completion() {
+            return;
+        }
+        crate::editor::code::set_smart_completion(on);
+        if persist {
+            glib::spawn_future_local(async move {
+                let _ = gio::spawn_blocking(move || {
+                    let mut s = crate::state::AppState::load();
+                    s.disable_smart_completion = !on;
+                    s.save()
+                })
+                .await;
+            });
+        }
+    });
+    group.add(&smart);
     group
 }
 

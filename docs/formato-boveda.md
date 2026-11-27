@@ -1136,6 +1136,16 @@ Sintaxis 100 % Markdown sin HTML ni JavaScript en disco:
 - `||texto oculto||`: spoiler en línea que se muestra tapado en Lectura/Dividida y se revela/oculta con clic o teclado (`\||` para escribir literal).
 - `Ctrl+Alt+S` (o desde la paleta): muestra u oculta todos los spoilers de la nota abierta.
 
+## Autocompletado inteligente y diccionarios
+
+- En vista Código (Markdown), Orbital sugiere automáticamente al escribir palabras de ≥ 3 letras:
+  1. **Diccionarios personalizados** en `.orbital/diccionarios/` (`.txt`, `.tsv`, `.csv`, `.md`, `.yaml`; formatos `termino`, `termino\tdescripcion\talias1,alias2`, `termino,descripcion` o `- termino: descripcion`).
+  2. **Palabras ya usadas en la nota actual** y **vocabulario frecuente de la bóveda**.
+  3. **Enlaces internos al vuelo** (`[[Nota]]`) sin necesidad de escribir `[[`.
+- Dentro del frontmatter YAML (`--- ... ---`), sugiere claves y valores frecuentes usados en el resto de la bóveda.
+- Configurable desde **Preferencias → Editor → Autocompletado inteligente** (`smart_completion` en `estado.yaml`).
+
+
 
 
 

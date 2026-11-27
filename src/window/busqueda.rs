@@ -48,7 +48,10 @@ impl Window {
             let built = gio::spawn_blocking(move || {
                 let index = orbital_vault::SearchIndex::build(&vault);
                 let snapshot = crate::tag_panel::TagSnapshot::from_index(&index);
-                (index, snapshot)
+                let fm = index.claves_frontmatter();
+                let vocab = index.vocabulario_boveda(2000);
+                let dicc = orbital_vault::complementos::cargar_diccionarios(vault.root());
+                (index, snapshot, fm, vocab, dicc)
             })
             .await
             .ok();
@@ -65,11 +68,12 @@ impl Window {
             if this.0.search_gen.get() != generation {
                 return;
             }
-            if let Some((index, snapshot)) = built {
+            if let Some((index, snapshot, fm, vocab, dicc)) = built {
                 let arc_idx = Some(Arc::new(std::sync::RwLock::new(index)));
                 *this.0.search_index.borrow_mut() = arc_idx.clone();
                 this.0.search_panel.set_search_index(arc_idx.clone());
                 this.0.code_editor.set_search_index(arc_idx);
+                this.0.code_editor.set_complementos(fm, vocab, dicc);
                 this.apply_tag_snapshot(snapshot);
                 this.refrescar_iconos_ui();
                 this.drain_search_updates();

@@ -128,6 +128,70 @@ impl SearchIndex {
         self.docs.contains_key(path)
     }
 
+    /// Claves de frontmatter y valores más frecuentes de toda la bóveda, para autocompletado YAML (069).
+    pub fn claves_frontmatter(&self) -> HashMap<String, Vec<String>> {
+        type ValoresFrec = HashMap<String, (String, usize)>;
+        let mut conteos: HashMap<String, (String, ValoresFrec)> = HashMap::new();
+        for doc in self.docs.values() {
+            if doc.zone == Zone::Raw {
+                continue;
+            }
+            for (k, v) in &doc.values {
+                let kf = fold(k);
+                let entrada = conteos
+                    .entry(kf)
+                    .or_insert_with(|| (k.clone(), HashMap::new()));
+                for s in prop_values_as_strings(v) {
+                    let t = s.trim();
+                    if t.is_empty() || t.len() > 80 {
+                        continue;
+                    }
+                    let vf = fold(t);
+                    entrada
+                        .1
+                        .entry(vf)
+                        .and_modify(|(_, c)| *c += 1)
+                        .or_insert_with(|| (t.to_owned(), 1));
+                }
+            }
+        }
+        let mut out = HashMap::with_capacity(conteos.len());
+        for (_, (clave, vals)) in conteos {
+            let mut lista: Vec<(String, usize)> = vals.into_values().collect();
+            lista.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            out.insert(clave, lista.into_iter().take(24).map(|(v, _)| v).collect());
+        }
+        out
+    }
+
+    /// Vocabulario frecuente (palabras de ≥ 5 letras) de títulos y notas de la bóveda (069).
+    pub fn vocabulario_boveda(&self, limite: usize) -> Vec<String> {
+        let mut freq: HashMap<String, usize> = HashMap::new();
+        for doc in self.docs.values() {
+            if doc.zone == Zone::Raw {
+                continue;
+            }
+            // Usar solo los primeros 4 KiB por nota para construir el vocabulario en milisegundos.
+            let tramo = &doc.folded[..doc.folded.floor_char_boundary(doc.folded.len().min(4096))];
+            let mut inicio: Option<usize> = None;
+            for (idx, ch) in tramo.char_indices() {
+                if ch.is_alphabetic() {
+                    if inicio.is_none() {
+                        inicio = Some(idx);
+                    }
+                } else if let Some(a) = inicio.take() {
+                    let w = &tramo[a..idx];
+                    if (5..=32).contains(&w.chars().count()) {
+                        *freq.entry(w.to_owned()).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        let mut pares: Vec<(String, usize)> = freq.into_iter().collect();
+        pares.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        pares.into_iter().take(limite).map(|(w, _)| w).collect()
+    }
+
     /// Tamaño estimado en bytes de la memoria utilizada por el índice (SC-006).
     pub fn memory_bytes(&self) -> usize {
         let mut total = std::mem::size_of::<Self>();

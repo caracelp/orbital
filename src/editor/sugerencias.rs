@@ -49,17 +49,48 @@ impl Editor {
             .then(|| code::template_query_at_cursor(&i.buffer))
             .flatten();
         let is_template = template_query.is_some();
+        let smart_on = code::smart_completion() && i.format.get() == Format::Md;
+        let fm_query = (smart_on
+            && link_query.is_none()
+            && tag_query.is_none()
+            && marker_query.is_none()
+            && relation_query.is_none()
+            && icon_query.is_none()
+            && template_query.is_none())
+        .then(|| code::frontmatter_query_at_cursor(&i.buffer))
+        .flatten();
+        let is_fm_key = matches!(fm_query, Some(code::FrontmatterQuery::Clave { .. }));
+        let word_query = (smart_on
+            && link_query.is_none()
+            && tag_query.is_none()
+            && marker_query.is_none()
+            && relation_query.is_none()
+            && icon_query.is_none()
+            && template_query.is_none()
+            && fm_query.is_none())
+        .then(|| code::word_query_at_cursor(&i.buffer, 3))
+        .flatten();
+        let is_word =
+            word_query.is_some() || matches!(fm_query, Some(code::FrontmatterQuery::Valor { .. }));
+        let fm_pair = fm_query.as_ref().map(|q| match q {
+            code::FrontmatterQuery::Clave { prefijo, start } => (prefijo.clone(), *start),
+            code::FrontmatterQuery::Valor { prefijo, start, .. } => (prefijo.clone(), *start),
+        });
         let query_info = link_query
             .or(tag_query)
             .or(marker_query)
             .or(relation_query)
             .or(icon_query)
-            .or(template_query);
+            .or(template_query)
+            .or(fm_pair)
+            .or(word_query);
         i.completion_is_tag.set(is_tag);
         i.completion_is_marker.set(is_marker);
         i.completion_is_relation.set(is_relation);
         i.completion_is_icon.set(is_icon);
         i.completion_is_template.set(is_template);
+        i.completion_is_fm_key.set(is_fm_key);
+        i.completion_is_word.set(is_word);
         match query_info {
             Some((query, start_offset)) => {
                 if i.completion_dismissed_at.get() == Some(start_offset) {
@@ -85,6 +116,21 @@ impl Editor {
                     i.completion.filter_icon_query(&query)
                 } else if is_template {
                     i.completion.filter_template_query(&query)
+                } else if let Some(fm) = &fm_query {
+                    match fm {
+                        code::FrontmatterQuery::Clave { prefijo, .. } => {
+                            i.completion.filter_frontmatter_query(None, prefijo)
+                        }
+                        code::FrontmatterQuery::Valor { clave, prefijo, .. } => {
+                            i.completion.filter_frontmatter_query(Some(clave), prefijo)
+                        }
+                    }
+                } else if is_word {
+                    let text = i
+                        .buffer
+                        .text(&i.buffer.start_iter(), &i.buffer.end_iter(), true);
+                    let palabras = orbital_vault::complementos::extraer_palabras_texto(&text, 4);
+                    i.completion.filter_smart_word_query(&query, &palabras)
                 } else {
                     i.completion.filter(&query)
                 };
@@ -119,6 +165,8 @@ impl Editor {
         i.completion_is_relation.set(false);
         i.completion_is_icon.set(false);
         i.completion_is_template.set(false);
+        i.completion_is_fm_key.set(false);
+        i.completion_is_word.set(false);
         let cache = i.completion_bloques.borrow().clone();
         let bloques = match cache {
             Some((n, Some(b))) if n == nota => b,
@@ -185,6 +233,18 @@ impl Editor {
     pub fn set_iconos_locales(&self, svgs: Vec<orbital_vault::SvgLocal>) {
         self.0.completion.set_local_icons(svgs.clone());
         self.0.reader.set_iconos_locales(svgs);
+    }
+
+    /// Actualiza claves de frontmatter, vocabulario y diccionarios para autocompletado (069).
+    pub fn set_complementos(
+        &self,
+        frontmatter: std::collections::HashMap<String, Vec<String>>,
+        vocabulario: Vec<String>,
+        diccionarios: Vec<orbital_vault::complementos::EntradaDiccionario>,
+    ) {
+        self.0
+            .completion
+            .set_complementos(frontmatter, vocabulario, diccionarios);
     }
 
     /// Los tipos de relación usados en la bóveda (049), para el autocompletado de Conexiones.
