@@ -313,6 +313,23 @@ impl Window {
             simple("insertar-columnas-3", |w| {
                 w.0.code_editor.insertar_columnas(3);
             }),
+            simple("insertar-callout", Window::abrir_dialogo_insertar_callout),
+            simple("plegar-callouts", |w| {
+                let n = w.0.code_editor.plegar_todos_callouts(true);
+                w.toast(if n == 0 {
+                    "No hay callouts plegables abiertos"
+                } else {
+                    "Callouts plegados"
+                });
+            }),
+            simple("desplegar-callouts", |w| {
+                let n = w.0.code_editor.plegar_todos_callouts(false);
+                w.toast(if n == 0 {
+                    "No hay callouts plegables cerrados"
+                } else {
+                    "Callouts desplegados"
+                });
+            }),
             gio::ActionEntry::builder("alternar-carpeta-plantillas-de")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate({
@@ -700,6 +717,24 @@ impl Window {
             None,
             true,
         ),
+        (
+            "Insertar callout / admonition…",
+            "insertar-callout",
+            None,
+            true,
+        ),
+        (
+            "Plegar todos los callouts de la nota",
+            "plegar-callouts",
+            None,
+            true,
+        ),
+        (
+            "Desplegar todos los callouts de la nota",
+            "desplegar-callouts",
+            None,
+            true,
+        ),
         ("Archivar la nota", "archive", Some("Ctrl+Mayús+A"), true),
         (
             "Pegar imagen como adjunto",
@@ -902,6 +937,7 @@ impl Window {
                 let this = self.clone();
                 move || {
                     this.recargar_config_fichas();
+                    this.recargar_config_callouts();
                     this.0.code_editor.refrescar_manijas();
                     this.0.code_editor.render_now();
                 }
@@ -921,5 +957,165 @@ impl Window {
                 });
             },
         );
+    }
+
+    /// Carga `.orbital/callouts.yaml` después del primer cuadro y configura el lector (078).
+    pub(super) fn callouts_en_show_vault(&self) {
+        let Some(vault) = self.0.vault.borrow().clone() else {
+            return;
+        };
+        let root = vault.root().to_path_buf();
+        let sesion = self.0.vault_session.get();
+        let this = self.clone();
+        self.after_next_frame(move || {
+            if this.0.vault_session.get() != sesion {
+                return;
+            }
+            glib::spawn_future_local(async move {
+                let cfg = gio::spawn_blocking(move || {
+                    orbital_vault::callouts::cargar_config_callouts(&root)
+                })
+                .await
+                .unwrap_or_default();
+                if this.0.vault_session.get() == sesion {
+                    this.0.code_editor.set_config_callouts(cfg);
+                }
+            });
+        });
+    }
+
+    /// Recarga `.orbital/callouts.yaml` tras un cambio en Preferencias (078).
+    pub(super) fn recargar_config_callouts(&self) {
+        let Some(vault) = self.0.vault.borrow().clone() else {
+            return;
+        };
+        let root = vault.root().to_path_buf();
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let cfg =
+                gio::spawn_blocking(move || orbital_vault::callouts::cargar_config_callouts(&root))
+                    .await
+                    .unwrap_or_default();
+            this.0.code_editor.set_config_callouts(cfg);
+        });
+    }
+
+    /// Diálogo rápido para insertar un callout `> [!tipo]` o bloque ```` ```ad-tipo ```` (078).
+    pub(super) fn abrir_dialogo_insertar_callout(&self) {
+        if self.0.code_editor.current_path().is_none() || self.0.code_editor.format() != Format::Md
+        {
+            self.toast("Abrí una nota Markdown antes de insertar un callout");
+            return;
+        }
+        let cfg = self.0.code_editor.config_callouts();
+        let mut tipos: Vec<String> = vec![
+            "nota",
+            "consejo",
+            "importante",
+            "advertencia",
+            "peligro",
+            "info",
+            "resumen",
+            "exito",
+            "pregunta",
+            "ejemplo",
+            "cita",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        for t in &cfg.tipos {
+            if !tipos.iter().any(|x| x.eq_ignore_ascii_case(&t.tipo)) {
+                tipos.push(t.tipo.clone());
+            }
+        }
+        let refs: Vec<&str> = tipos.iter().map(String::as_str).collect();
+
+        let dlg = adw::Dialog::builder()
+            .title("Insertar callout / admonition")
+            .content_width(420)
+            .build();
+        let tv = adw::ToolbarView::new();
+        let hb = adw::HeaderBar::new();
+        let btn_cancel = gtk::Button::with_label("Cancelar");
+        let btn_ok = gtk::Button::builder()
+            .label("Insertar")
+            .css_classes(["suggested-action"])
+            .build();
+        hb.pack_start(&btn_cancel);
+        hb.pack_end(&btn_ok);
+        tv.add_top_bar(&hb);
+
+        let box_c = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(12)
+            .margin_top(16)
+            .margin_bottom(16)
+            .margin_start(16)
+            .margin_end(16)
+            .build();
+        let grp = adw::PreferencesGroup::new();
+        let combo_tipo = adw::ComboRow::builder()
+            .title("Tipo")
+            .model(&gtk::StringList::new(&refs))
+            .selected(0)
+            .build();
+        let entry_titulo = adw::EntryRow::builder().title("Título (opcional)").build();
+        let combo_pleg = adw::ComboRow::builder()
+            .title("Plegado")
+            .model(&gtk::StringList::new(&[
+                "Fijo (no plegable)",
+                "Plegable (abierto)",
+                "Plegable (cerrado)",
+            ]))
+            .selected(0)
+            .build();
+        let sw_bloque = adw::SwitchRow::builder()
+            .title("Usar formato bloque (```ad-tipo)")
+            .subtitle("Desactivado usa callout estándar (> [!tipo])")
+            .active(false)
+            .build();
+        grp.add(&combo_tipo);
+        grp.add(&entry_titulo);
+        grp.add(&combo_pleg);
+        grp.add(&sw_bloque);
+        box_c.append(&grp);
+        tv.set_content(Some(&box_c));
+        dlg.set_child(Some(&tv));
+
+        {
+            let d = dlg.clone();
+            btn_cancel.connect_clicked(move |_| {
+                d.close();
+            });
+        }
+        {
+            let d = dlg.clone();
+            let this = self.clone();
+            let tipos = tipos.clone();
+            btn_ok.connect_clicked(move |_| {
+                use orbital_vault::callouts::{PlegadoInsertar, construir_markdown_callout};
+                let tipo = tipos
+                    .get(combo_tipo.selected() as usize)
+                    .map(String::as_str)
+                    .unwrap_or("nota");
+                let pleg = match combo_pleg.selected() {
+                    1 => PlegadoInsertar::Abierto,
+                    2 => PlegadoInsertar::Cerrado,
+                    _ => PlegadoInsertar::Fijo,
+                };
+                let cuerpo = this.0.code_editor.seleccion_actual();
+                let md = construir_markdown_callout(
+                    tipo,
+                    entry_titulo.text().as_str(),
+                    pleg,
+                    sw_bloque.is_active(),
+                    &cuerpo,
+                );
+                this.0.code_editor.reemplazar_seleccion_o_insertar(&md);
+                d.close();
+            });
+        }
+        dlg.present(Some(&self.0.window));
     }
 }

@@ -185,6 +185,8 @@ struct Inner {
     ficha_panel: crate::ficha::PanelFicha,
     /// Esquemas de fichas cargados de `.orbital/fichas.yaml` (071).
     config_fichas: RefCell<orbital_vault::fichas::ConfigFichas>,
+    /// Tipos de callout personalizados cargados de `.orbital/callouts.yaml` (078).
+    config_callouts: RefCell<orbital_vault::callouts::ConfigCallouts>,
     root: gtk::Paned,
     /// `texto` (código y vista formateada) o `visual` (notas `.html`).
     stack: gtk::Stack,
@@ -458,6 +460,7 @@ impl Editor {
                 lectura_box,
                 ficha_panel,
                 config_fichas: RefCell::new(orbital_vault::fichas::ConfigFichas::default()),
+                config_callouts: RefCell::new(orbital_vault::callouts::ConfigCallouts::default()),
                 root,
                 stack,
                 visual,
@@ -1196,6 +1199,39 @@ impl Editor {
     /// Configuración de fichas wiki activa en el editor (071).
     pub fn config_fichas(&self) -> orbital_vault::fichas::ConfigFichas {
         self.0.config_fichas.borrow().clone()
+    }
+
+    /// Actualiza los tipos de callout personalizados de `.orbital/callouts.yaml` (078).
+    pub fn set_config_callouts(&self, cfg: orbital_vault::callouts::ConfigCallouts) {
+        self.0.reader.set_config_callouts(cfg.clone());
+        *self.0.config_callouts.borrow_mut() = cfg;
+        self.render_now();
+    }
+
+    /// Configuración de callouts personalizados activa en el editor (078).
+    pub fn config_callouts(&self) -> orbital_vault::callouts::ConfigCallouts {
+        self.0.config_callouts.borrow().clone()
+    }
+
+    /// Pliega o despliega todos los callouts plegables en Lectura (078).
+    pub fn plegar_todos_callouts(&self, plegar: bool) -> usize {
+        self.0.reader.plegar_todos_callouts(plegar)
+    }
+
+    /// Reemplaza la selección (o inserta en el cursor) como una acción deshacible.
+    pub fn reemplazar_seleccion_o_insertar(&self, texto: &str) {
+        if self.0.format.get() != Format::Md {
+            return;
+        }
+        let b = &self.0.buffer;
+        let (mut a, mut z) = b.selection_bounds().unwrap_or_else(|| {
+            let c = b.iter_at_mark(&b.get_insert());
+            (c, c)
+        });
+        b.begin_user_action();
+        b.delete(&mut a, &mut z);
+        b.insert(&mut a, texto);
+        b.end_user_action();
     }
 
     /// Al pulsar «Editar ficha» en la tarjeta wiki (071).

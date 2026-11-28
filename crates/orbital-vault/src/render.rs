@@ -45,6 +45,8 @@ pub enum BlockKind {
         title: String,
         folded: Option<bool>,
         body: Vec<Block>,
+        /// Metadatos y opciones extendidas (078: `> [!tipo|meta]` y ```` ```ad-<tipo> ````).
+        extra: Option<Box<crate::callouts::CalloutExtra>>,
     },
     Code {
         lang: String,
@@ -318,7 +320,7 @@ pub enum CalloutKind {
 }
 
 impl CalloutKind {
-    fn parse(s: &str) -> Self {
+    pub fn parse(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "nota" | "note" | "info" => Self::Nota,
             "consejo" | "tip" | "hint" => Self::Consejo,
@@ -326,6 +328,18 @@ impl CalloutKind {
             "advertencia" | "warning" | "aviso" => Self::Advertencia,
             "peligro" | "danger" | "caution" | "error" => Self::Peligro,
             other => Self::Otro(other.to_owned()),
+        }
+    }
+
+    /// Clave canónica en minúsculas del tipo de callout.
+    pub fn clave(&self) -> &str {
+        match self {
+            Self::Nota => "nota",
+            Self::Consejo => "consejo",
+            Self::Importante => "importante",
+            Self::Advertencia => "advertencia",
+            Self::Peligro => "peligro",
+            Self::Otro(s) => s.as_str(),
         }
     }
 
@@ -1033,6 +1047,22 @@ fn parse_blocks(ctx: &Ctx, evs: &[Ev], i: &mut usize, until: Option<TagEnd>) -> 
                 if let Some(sk) = crate::spoilers::es_lenguaje(&lang) {
                     out.push(Block {
                         kind: BlockKind::Spoiler(Box::new(crate::spoilers::parse(sk, &text))),
+                        source: abs,
+                        line,
+                        id: None,
+                    });
+                    continue;
+                }
+                if let Some(ad_tipo) = crate::callouts::tipo_admonition(&lang) {
+                    let ad = crate::callouts::parsear_admonition(ad_tipo, &text);
+                    out.push(Block {
+                        kind: BlockKind::Callout {
+                            kind: ad.kind,
+                            title: ad.title,
+                            folded: ad.folded,
+                            body: ad.body,
+                            extra: Some(Box::new(ad.extra)),
+                        },
                         source: abs,
                         line,
                         id: None,
@@ -1996,7 +2026,7 @@ fn transclusion(source: &str) -> Option<Transclusion> {
     })
 }
 
-/// Si la cita empieza con `[!tipo]`, es un callout (FR-009).
+/// Si la cita empieza con `[!tipo]` (o `[!tipo|metadato]`, 078), es un callout (FR-009).
 fn callout_or_quote(source: &str, mut body: Vec<Block>) -> BlockKind {
     let first = source.lines().next().unwrap_or("");
     let first = first.trim_start().trim_start_matches('>').trim_start();
@@ -2006,21 +2036,29 @@ fn callout_or_quote(source: &str, mut body: Vec<Block>) -> BlockKind {
     let Some(close) = rest.find(']') else {
         return BlockKind::Quote(body);
     };
-    let kind_name = &rest[..close];
+    let inside = &rest[..close];
+    let (kind_name, metadata) = match inside.split_once('|') {
+        Some((k, m)) => {
+            let m = m.trim();
+            (k, (!m.is_empty()).then(|| m.to_owned()))
+        }
+        None => (inside, None),
+    };
     if kind_name.is_empty() || kind_name.contains(char::is_whitespace) {
         return BlockKind::Quote(body);
     }
     let after = &rest[close + 1..];
-    let (folded, title) = match after.chars().next() {
+    let (folded, title_raw) = match after.chars().next() {
         Some('+') => (Some(false), after[1..].trim()),
         Some('-') => (Some(true), after[1..].trim()),
         _ => (None, after.trim()),
     };
     let kind = CalloutKind::parse(kind_name);
-    let title = if title.is_empty() {
+    let titulo_explicito = !title_raw.is_empty();
+    let title = if title_raw.is_empty() {
         kind.label()
     } else {
-        title.to_owned()
+        title_raw.to_owned()
     };
     // Quitar la primera línea (el marcador) del primer párrafo.
     if let Some(Block {
@@ -2040,11 +2078,32 @@ fn callout_or_quote(source: &str, mut body: Vec<Block>) -> BlockKind {
             }
         }
     }
+    let raw_body = source
+        .lines()
+        .skip(1)
+        .map(|l| {
+            let s = l.trim_start();
+            s.strip_prefix("> ")
+                .or_else(|| s.strip_prefix('>'))
+                .unwrap_or(s)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     BlockKind::Callout {
         kind,
         title,
         folded,
         body,
+        extra: Some(Box::new(crate::callouts::CalloutExtra {
+            raw_kind: kind_name.to_ascii_lowercase(),
+            titulo_explicito,
+            sin_titulo: false,
+            icono: None,
+            color: None,
+            metadata,
+            boton_copiar: None,
+            raw_body,
+        })),
     }
 }
 

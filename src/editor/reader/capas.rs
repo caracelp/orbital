@@ -34,14 +34,16 @@ const FLECHA: f32 = 14.0;
 /// Algo que se dibuja sobre un tramo del texto.
 pub(super) enum Capa {
     Callout {
-        /// Comienzo del título.
+        /// Comienzo del título (o del cuerpo si `sin_titulo`).
         inicio: gtk::TextMark,
         /// Después del renglón de relleno del final.
         fin: gtk::TextMark,
         /// Final del texto del título (ahí va la flechita de un callout plegable).
         titulo_fin: gtk::TextMark,
         color: Rgb,
-        icono: &'static str,
+        icono: String,
+        /// `true` cuando el callout se renderiza sin barra de título ni ícono (078).
+        sin_titulo: bool,
         /// La etiqueta que oculta el cuerpo, si se puede plegar.
         cuerpo: Option<gtk::TextTag>,
         profundidad: i32,
@@ -413,6 +415,7 @@ impl Reader {
                     titulo_fin,
                     color,
                     icono,
+                    sin_titulo,
                     cuerpo,
                     profundidad,
                     der,
@@ -425,7 +428,16 @@ impl Reader {
                     snapshot.append_color(&color.rgba(crate::style::CALLOUT_ALFA as f32), &rect);
                     snapshot.pop();
                     let tinta = color.rgba(1.0);
-                    self.icono_cabecera(snapshot, &ini, icono, x0(profundidad), &tinta);
+                    if !*sin_titulo {
+                        self.icono_cabecera_callout(
+                            snapshot,
+                            &ini,
+                            icono,
+                            *color,
+                            x0(profundidad),
+                            &tinta,
+                        );
+                    }
                     if let Some(tag) = cuerpo {
                         let r = view.iter_location(&buf.iter_at_mark(titulo_fin));
                         let nombre = if tag.is_invisible() {
@@ -493,6 +505,56 @@ impl Reader {
             CALLOUT_ICONO,
             tinta,
         );
+    }
+
+    /// Ícono de cabecera para un callout (078): resuelve primero trazos integrados (`callout-*`),
+    /// luego íconos del catálogo `062` o SVG locales de `.orbital/iconos/`, y si no existe cae en
+    /// `callout-lapiz`.
+    fn icono_cabecera_callout(
+        &self,
+        snapshot: &gtk::Snapshot,
+        ini: &gtk::TextIter,
+        icono: &str,
+        color: Rgb,
+        x0: f32,
+        tinta: &gtk::gdk::RGBA,
+    ) {
+        if crate::iconos::tiene(icono) {
+            self.icono_cabecera(snapshot, ini, icono, x0, tinta);
+            return;
+        }
+        let hex = format!("#{:02x}{:02x}{:02x}", color.0, color.1, color.2);
+        let svg_local = self
+            .0
+            .iconos_locales
+            .borrow()
+            .iter()
+            .find(|s| s.nombre.eq_ignore_ascii_case(icono))
+            .map(|s| s.ruta.clone());
+        if let Some(p) = crate::iconos_personalizados::paintable(
+            icono,
+            Some(&hex),
+            CALLOUT_ICONO as i32,
+            svg_local.as_deref(),
+        ) {
+            let view = &self.0.view;
+            let (y0, h0) = view.line_yrange(ini);
+            let renglon = view.iter_location(ini);
+            let centro = if renglon.height() > 0 && renglon.y() >= y0 {
+                renglon.y() as f32 + renglon.height() as f32 / 2.0
+            } else {
+                y0 as f32 + (CALLOUT_SEPARACION + CALLOUT_RELLENO) as f32 + h0 as f32 / 4.0
+            };
+            snapshot.save();
+            snapshot.translate(&graphene::Point::new(
+                x0 + CALLOUT_ICONO_X,
+                centro - CALLOUT_ICONO / 2.0,
+            ));
+            p.snapshot(snapshot, f64::from(CALLOUT_ICONO), f64::from(CALLOUT_ICONO));
+            snapshot.restore();
+        } else {
+            self.icono_cabecera(snapshot, ini, "callout-lapiz", x0, tinta);
+        }
     }
 
     /// Una transclusión: borde fino rosado, la franja del encabezado con el ícono de nota y una

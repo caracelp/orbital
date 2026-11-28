@@ -29,6 +29,7 @@ pub const ORBITAL_COMPARTIDOS: &[&str] = &[
     "carrusel-notas.yaml",
     "estilos.yaml",
     "fichas.yaml",
+    "callouts.yaml",
 ];
 
 /// Conexión de una bóveda.

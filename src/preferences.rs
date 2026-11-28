@@ -68,7 +68,12 @@ pub fn show(
     group.add(&ask_missing);
     page.add(&group);
     dialog.add(&page);
-    dialog.add(&estilo_page(root.clone(), persist, &dialog));
+    dialog.add(&estilo_page(
+        root.clone(),
+        persist,
+        &dialog,
+        on_lectura.clone(),
+    ));
     dialog.add(&fichas_page(root.clone(), persist, &dialog, on_lectura));
 
     let on_saved = std::rc::Rc::new(on_saved);
@@ -604,12 +609,13 @@ fn indice_group(persist: bool, on_lectura: std::rc::Rc<dyn Fn()>) -> adw::Prefer
 
 type AplicarEstilo = std::rc::Rc<dyn Fn(&dyn Fn(&mut orbital_vault::estilos::EstilosConfig))>;
 
-/// Pestaña «Estilo» (070): personalización visual en vivo (acento, fondo, tipografía, bordes),
-/// snippets CSS GTK en `.orbital/estilos/*.css` con bloques `/* @settings */`, e importar/exportar.
+/// Pestaña «Estilo» (070 + 078): personalización visual en vivo (acento, fondo, tipografía,
+/// bordes), callouts propios, snippets CSS GTK (`/* @settings */`), e importar/exportar.
 fn estilo_page(
     root: PathBuf,
     persist: bool,
     dialog: &adw::PreferencesDialog,
+    on_lectura: std::rc::Rc<dyn Fn()>,
 ) -> adw::PreferencesPage {
     use orbital_vault::estilos::{self, EstilosConfig, PRESETS_ACENTO, PRESETS_FONDO};
     use std::cell::RefCell;
@@ -961,7 +967,282 @@ fn estilo_page(
     g_perfil.add(&row_reset);
     page.add(&g_perfil);
 
+    // 5. Callouts personalizados (.orbital/callouts.yaml, 078)
+    page.add(&callouts_personalizados_group(
+        root.clone(),
+        persist,
+        dialog,
+        on_lectura,
+    ));
+
     page
+}
+
+/// Grupo «Callouts personalizados» (078): alta, borrado e importar/exportar JSON compatible con
+/// Obsidian Admonition.
+fn callouts_personalizados_group(
+    root: PathBuf,
+    persist: bool,
+    dialog: &adw::PreferencesDialog,
+    on_lectura: std::rc::Rc<dyn Fn()>,
+) -> adw::PreferencesGroup {
+    use orbital_vault::callouts::{self, CalloutPersonalizado, ConfigCallouts};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let group = adw::PreferencesGroup::builder()
+        .title("Callouts personalizados (.orbital/callouts.yaml)")
+        .description("Tipos propios para > [!tipo] y ```ad-tipo (sincronizado con Drive).")
+        .build();
+
+    let cfg = Rc::new(RefCell::new(callouts::cargar_config_callouts(&root)));
+    let guardar = {
+        let root = root.clone();
+        let on_lectura = on_lectura.clone();
+        Rc::new(move |nuevo: ConfigCallouts| {
+            if persist {
+                let r = root.clone();
+                let on_l = on_lectura.clone();
+                glib::spawn_future_local(async move {
+                    let _ = gio::spawn_blocking(move || {
+                        let ctx = crate::write_ctx::now(None);
+                        callouts::guardar_config_callouts(&r, &nuevo, &ctx)
+                    })
+                    .await;
+                    on_l();
+                });
+            } else {
+                on_lectura();
+            }
+        })
+    };
+
+    let lista = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    group.add(&lista);
+
+    type RefrescoSlot = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+    let poblar: RefrescoSlot = Rc::new(RefCell::new(None));
+    {
+        let cfg = cfg.clone();
+        let guardar = guardar.clone();
+        let lista = lista.clone();
+        let poblar_c = poblar.clone();
+        let f: Rc<dyn Fn()> = Rc::new(move || {
+            while let Some(c) = lista.first_child() {
+                lista.remove(&c);
+            }
+            let tipos = cfg.borrow().tipos.clone();
+            if tipos.is_empty() {
+                let vacio = adw::ActionRow::builder()
+                    .title("Sin tipos propios todavía")
+                    .subtitle("Creá uno abajo o importá definiciones JSON de Obsidian Admonition")
+                    .build();
+                lista.append(&vacio);
+                return;
+            }
+            for (idx, t) in tipos.into_iter().enumerate() {
+                let mut sub = format!(
+                    "color {} · ícono {}",
+                    t.color,
+                    if t.icono.is_empty() {
+                        "predeterminado"
+                    } else {
+                        &t.icono
+                    }
+                );
+                if t.sin_titulo {
+                    sub.push_str(" · sin título");
+                }
+                if t.boton_copiar {
+                    sub.push_str(" · copiar");
+                }
+                let row = adw::ActionRow::builder()
+                    .title(format!("{} ({})", t.titulo_defecto(), t.tipo))
+                    .subtitle(&sub)
+                    .build();
+                let btn_del = gtk::Button::builder()
+                    .icon_name("user-trash-symbolic")
+                    .tooltip_text("Eliminar tipo de callout")
+                    .valign(gtk::Align::Center)
+                    .css_classes(["flat"])
+                    .build();
+                {
+                    let cfg = cfg.clone();
+                    let guardar = guardar.clone();
+                    let poblar_c = poblar_c.clone();
+                    btn_del.connect_clicked(move |_| {
+                        let nuevo = {
+                            let mut g = cfg.borrow_mut();
+                            if idx < g.tipos.len() {
+                                g.tipos.remove(idx);
+                            }
+                            g.clone()
+                        };
+                        guardar(nuevo);
+                        if let Some(cb) = poblar_c.borrow().as_ref() {
+                            cb();
+                        }
+                    });
+                }
+                row.add_suffix(&btn_del);
+                lista.append(&row);
+            }
+        });
+        *poblar.borrow_mut() = Some(f.clone());
+        f();
+    }
+
+    // Formulario rápido para agregar / actualizar un tipo de callout
+    let exp_nuevo = adw::ExpanderRow::builder()
+        .title("Agregar o modificar tipo de callout")
+        .subtitle("Definí clave, título, color, ícono y botón copiar")
+        .build();
+    let e_tipo = adw::EntryRow::builder()
+        .title("Clave del tipo (ej. lore, receta, tip)")
+        .build();
+    let e_titulo = adw::EntryRow::builder()
+        .title("Título por defecto (opcional)")
+        .build();
+    let e_icono = adw::EntryRow::builder()
+        .title("Ícono (catálogo 062, SVG local o callout-*)")
+        .text("star")
+        .build();
+    let e_color = adw::EntryRow::builder()
+        .title("Color (#rrggbb o r, g, b)")
+        .text("#c099ff")
+        .build();
+    let sw_sin_tit = adw::SwitchRow::builder()
+        .title("Modo sin título")
+        .active(false)
+        .build();
+    let sw_copiar = adw::SwitchRow::builder()
+        .title("Mostrar botón «Copiar» en Lectura")
+        .active(false)
+        .build();
+    let btn_add = gtk::Button::builder()
+        .label("Guardar tipo de callout")
+        .css_classes(["suggested-action"])
+        .margin_top(6)
+        .margin_bottom(6)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    {
+        let cfg = cfg.clone();
+        let guardar = guardar.clone();
+        let poblar = poblar.clone();
+        let dlg = dialog.clone();
+        let (e_tipo, e_titulo, e_icono, e_color, sw_sin_tit, sw_copiar) = (
+            e_tipo.clone(),
+            e_titulo.clone(),
+            e_icono.clone(),
+            e_color.clone(),
+            sw_sin_tit.clone(),
+            sw_copiar.clone(),
+        );
+        btn_add.connect_clicked(move |_| {
+            let clave = callouts::sanitizar_tipo(e_tipo.text().as_str());
+            if clave.is_empty() {
+                dlg.add_toast(adw::Toast::new("Indicá una clave válida para el callout"));
+                return;
+            }
+            let color = callouts::parsear_color_callout(e_color.text().as_str())
+                .unwrap_or_else(|| "#60a5fa".into());
+            let nuevo = {
+                let mut g = cfg.borrow_mut();
+                g.upsert(CalloutPersonalizado {
+                    tipo: clave.clone(),
+                    alias: Vec::new(),
+                    titulo: e_titulo.text().trim().to_owned(),
+                    sin_titulo: sw_sin_tit.is_active(),
+                    icono: e_icono.text().trim().to_ascii_lowercase(),
+                    color,
+                    boton_copiar: sw_copiar.is_active(),
+                });
+                g.clone()
+            };
+            guardar(nuevo);
+            e_tipo.set_text("");
+            e_titulo.set_text("");
+            if let Some(cb) = poblar.borrow().as_ref() {
+                cb();
+            }
+            dlg.add_toast(adw::Toast::new(&format!("Callout «{clave}» guardado")));
+        });
+    }
+    exp_nuevo.add_row(&e_tipo);
+    exp_nuevo.add_row(&e_titulo);
+    exp_nuevo.add_row(&e_icono);
+    exp_nuevo.add_row(&e_color);
+    exp_nuevo.add_row(&sw_sin_tit);
+    exp_nuevo.add_row(&sw_copiar);
+    exp_nuevo.add_row(&btn_add);
+    group.add(&exp_nuevo);
+
+    // Exportar / Importar JSON compatible con Obsidian Admonition
+    let row_exp = adw::ActionRow::builder()
+        .title("Exportar callouts en JSON")
+        .subtitle("Copia las definiciones al portapapeles (formato Obsidian Admonition)")
+        .activatable(true)
+        .build();
+    row_exp.add_suffix(&gtk::Image::from_icon_name("edit-copy-symbolic"));
+    {
+        let cfg = cfg.clone();
+        let dlg = dialog.clone();
+        row_exp.connect_activated(move |_| {
+            let json = cfg.borrow().exportar_json();
+            dlg.clipboard().set_text(&json);
+            dlg.add_toast(adw::Toast::new("Callouts exportados en JSON"));
+        });
+    }
+    let row_imp = adw::ActionRow::builder()
+        .title("Importar callouts desde JSON (portapapeles)")
+        .subtitle("Acepta archivos .json exportados desde Obsidian Admonition")
+        .activatable(true)
+        .build();
+    row_imp.add_suffix(&gtk::Image::from_icon_name("edit-paste-symbolic"));
+    {
+        let cfg = cfg.clone();
+        let guardar = guardar.clone();
+        let poblar = poblar.clone();
+        let dlg = dialog.clone();
+        row_imp.connect_activated(move |_| {
+            let (cfg, guardar, poblar, dlg) =
+                (cfg.clone(), guardar.clone(), poblar.clone(), dlg.clone());
+            glib::spawn_future_local(async move {
+                let Ok(Some(txt)) = dlg.clipboard().read_text_future().await else {
+                    dlg.add_toast(adw::Toast::new("El portapapeles no tiene texto"));
+                    return;
+                };
+                match ConfigCallouts::importar_json(txt.as_str()) {
+                    Ok(lista) => {
+                        let n = lista.len();
+                        let nuevo = {
+                            let mut g = cfg.borrow_mut();
+                            for def in lista {
+                                g.upsert(def);
+                            }
+                            g.clone()
+                        };
+                        guardar(nuevo);
+                        if let Some(cb) = poblar.borrow().as_ref() {
+                            cb();
+                        }
+                        dlg.add_toast(adw::Toast::new(&format!(
+                            "Se importaron {n} tipos de callout"
+                        )));
+                    }
+                    Err(e) => dlg.add_toast(adw::Toast::new(&format!("JSON inválido: {e}"))),
+                }
+            });
+        });
+    }
+    group.add(&row_exp);
+    group.add(&row_imp);
+    group
 }
 
 fn agregar_controles_snippet(

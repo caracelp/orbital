@@ -205,6 +205,7 @@ fn quotes_and_callouts() {
             title,
             folded: Some(true),
             body,
+            ..
         } => {
             assert_eq!(title, "Cuidado con esto");
             let BlockKind::Paragraph(p) = &body[0].kind else {
@@ -231,6 +232,45 @@ fn quotes_and_callouts() {
         } => {
             assert_eq!(k, "raro");
             assert_eq!(title, "Algo");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn callout_metadatos_y_bloque_admonition() {
+    let md = "> [!note|destacado]+ Con meta\n> Cuerpo\n\n```ad-lore\ntitle: Crónica\ncollapse: closed\ncolor: 255, 0, 128\nicon: star\nmetadata: rpg\ncopy: true\n\nTexto **interno**\n```\n";
+    let d = render_markdown(md);
+    assert_eq!(d.blocks.len(), 2);
+    match &d.blocks[0].kind {
+        BlockKind::Callout {
+            kind: CalloutKind::Nota,
+            title,
+            folded: Some(false),
+            extra: Some(ex),
+            ..
+        } => {
+            assert_eq!(title, "Con meta");
+            assert_eq!(ex.metadata.as_deref(), Some("destacado"));
+            assert_eq!(ex.raw_body, "Cuerpo");
+        }
+        other => panic!("{other:?}"),
+    }
+    match &d.blocks[1].kind {
+        BlockKind::Callout {
+            kind: CalloutKind::Otro(k),
+            title,
+            folded: Some(true),
+            body,
+            extra: Some(ex),
+        } => {
+            assert_eq!(k, "lore");
+            assert_eq!(title, "Crónica");
+            assert_eq!(ex.color.as_deref(), Some("#ff0080"));
+            assert_eq!(ex.icono.as_deref(), Some("star"));
+            assert_eq!(ex.metadata.as_deref(), Some("rpg"));
+            assert_eq!(ex.boton_copiar, Some(true));
+            assert_eq!(body.len(), 1);
         }
         other => panic!("{other:?}"),
     }

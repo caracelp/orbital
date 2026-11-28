@@ -6,6 +6,8 @@ use super::*;
 pub(super) const URL_CALLOUT: &str = "orbital-callout:";
 /// Prefijo del «enlace» que copia el contenido de un bloque o fila de spoiler (067).
 pub(super) const URL_COPIAR_SPOILER: &str = "orbital-copiar-spoiler:";
+/// Prefijo del «enlace» que copia el cuerpo de un callout con `boton_copiar` (078).
+pub(super) const URL_COPIAR_CALLOUT: &str = "orbital-copiar-callout:";
 
 impl Reader {
     /// Un bloque de primer nivel. Si su `firma` dice que está oculto (dentro de una sección
@@ -116,11 +118,22 @@ impl Reader {
                 title,
                 folded,
                 body,
+                extra,
             } => {
                 if let Some(g) = orbital_vault::columnas::desde_callout(kind, body) {
                     self.render_columnas(s, end, &g);
                 } else {
-                    self.callout(s, end, kind, title, *folded, body, depth, b.source.start);
+                    self.callout(
+                        s,
+                        end,
+                        kind,
+                        title,
+                        *folded,
+                        body,
+                        extra.as_deref(),
+                        depth,
+                        b.source.start,
+                    );
                 }
             }
             BlockKind::Code { lang, text } if lang == "grafico" => {
@@ -1081,48 +1094,164 @@ impl Reader {
         title: &str,
         folded: Option<bool>,
         body: &[Block],
+        extra: Option<&orbital_vault::callouts::CalloutExtra>,
         depth: i32,
         origen: usize,
     ) {
         use super::capas::{CALLOUT_TITULO, Capa, estilo_callout};
         let buf = &s.buffer;
         let table = buf.tag_table();
-        let (color, icono) = estilo_callout(kind);
+        let (mut color, icono_def) = estilo_callout(kind);
+        let mut icono = icono_def.to_owned();
+        let raw_kind = extra.map(|e| e.raw_kind.as_str());
+        let personalizado = self
+            .0
+            .config_callouts
+            .borrow()
+            .buscar_para(kind, raw_kind)
+            .cloned();
+
+        let mut titulo_efectivo = title.to_owned();
+        let mut sin_titulo = extra.is_some_and(|e| e.sin_titulo);
+        let mut boton_copiar = false;
+
+        if let Some(def) = &personalizado {
+            if let Some((r, g, b)) = orbital_vault::callouts::hex_a_rgb(&def.color) {
+                color = crate::style::Rgb(r, g, b);
+            }
+            if !def.icono.is_empty() {
+                icono = def.icono.clone();
+            }
+            let explicito = extra.is_some_and(|e| e.titulo_explicito);
+            if !explicito {
+                if def.sin_titulo {
+                    sin_titulo = true;
+                } else {
+                    titulo_efectivo = def.titulo_defecto();
+                }
+            }
+            boton_copiar = def.boton_copiar;
+        }
+        if let Some(ex) = extra {
+            if let Some(hex) = &ex.color
+                && let Some((r, g, b)) = orbital_vault::callouts::hex_a_rgb(hex)
+            {
+                color = crate::style::Rgb(r, g, b);
+            }
+            if let Some(ic) = &ex.icono
+                && !ic.is_empty()
+            {
+                icono = ic.clone();
+            }
+            if let Some(cp) = ex.boton_copiar {
+                boton_copiar = cp;
+            }
+        }
+        let folded_efectivo = if sin_titulo { None } else { folded };
+
         let inicio = buf.create_mark(None, end, true);
         let start = end.offset();
-        // El título: en el color del tipo, con lugar a la izquierda para el ícono.
-        let mut ttags: Vec<gtk::TextTag> = vec![self.indent_tag(depth * 24 + CALLOUT_TITULO)];
-        ttags.extend(table.lookup("callout-title"));
-        ttags.extend(table.lookup("callout-cab"));
-        ttags.push(self.color_tag(color));
-        let cuerpo = folded.map(|f| {
-            let n = self.0.callouts.get() + 1;
-            self.0.callouts.set(n);
-            let nombre = format!("callout-cuerpo-{n}");
-            // Abierto o cerrado a mano antes de volver a volcarse, queda como estaba (046).
-            let f = f != self.alternado(s, &nombre, origen);
-            let tag = self.new_tag(
-                s,
-                gtk::TextTag::builder().name(&nombre).invisible(f).build(),
-            );
-            let url = format!("{URL_CALLOUT}{nombre}");
-            ttags.push(self.link_tag(s, &url));
-            (tag, url)
-        });
-        let trefs: Vec<&gtk::TextTag> = ttags.iter().collect();
-        let titulo_inicio = buf.create_mark(None, end, true);
-        buf.insert_with_tags(end, title, &trefs);
-        let titulo_fin = buf.create_mark(None, end, true);
-        if let Some((_, url)) = &cuerpo {
-            // Lugar para la flechita, clicable como el título; Tab llega al título.
-            buf.insert_with_tags(end, "\u{2003}\u{2003}", &trefs);
-            s.link_items.borrow_mut().push(LinkItem {
-                url: url.clone(),
-                start: titulo_inicio,
-                end: titulo_fin.clone(),
+        let mut cuerpo: Option<(gtk::TextTag, String)> = None;
+        let titulo_fin: gtk::TextMark;
+
+        if !sin_titulo {
+            // El título: en el color del tipo, con lugar a la izquierda para el ícono.
+            let mut ttags: Vec<gtk::TextTag> = vec![self.indent_tag(depth * 24 + CALLOUT_TITULO)];
+            ttags.extend(table.lookup("callout-title"));
+            ttags.extend(table.lookup("callout-cab"));
+            ttags.push(self.color_tag(color));
+            cuerpo = folded_efectivo.map(|f| {
+                let n = self.0.callouts.get() + 1;
+                self.0.callouts.set(n);
+                let nombre = format!("callout-cuerpo-{n}");
+                // Abierto o cerrado a mano antes de volver a volcarse, queda como estaba (046).
+                let f = f != self.alternado(s, &nombre, origen);
+                let tag = self.new_tag(
+                    s,
+                    gtk::TextTag::builder().name(&nombre).invisible(f).build(),
+                );
+                let url = format!("{URL_CALLOUT}{nombre}");
+                ttags.push(self.link_tag(s, &url));
+                (tag, url)
             });
+            let trefs: Vec<&gtk::TextTag> = ttags.iter().collect();
+            let titulo_inicio = buf.create_mark(None, end, true);
+            buf.insert_with_tags(end, &titulo_efectivo, &trefs);
+            titulo_fin = buf.create_mark(None, end, true);
+            if let Some((_, url)) = &cuerpo {
+                // Lugar para la flechita, clicable como el título; Tab llega al título.
+                buf.insert_with_tags(end, "\u{2003}\u{2003}", &trefs);
+                s.link_items.borrow_mut().push(LinkItem {
+                    url: url.clone(),
+                    start: titulo_inicio,
+                    end: titulo_fin.clone(),
+                });
+            }
+            if boton_copiar
+                && let Some(raw_body) = extra
+                    .map(|e| e.raw_body.as_str())
+                    .filter(|t| !t.trim().is_empty())
+            {
+                let n = self.0.callouts.get() + 1;
+                self.0.callouts.set(n);
+                let clave = format!("callout-copy-{n}");
+                self.0
+                    .callout_copias
+                    .borrow_mut()
+                    .insert(clave.clone(), raw_body.to_owned());
+                let url_cp = format!("{URL_COPIAR_CALLOUT}{clave}");
+                let mut ctags: Vec<gtk::TextTag> =
+                    vec![self.indent_tag(depth * 24 + CALLOUT_TITULO)];
+                ctags.extend(table.lookup("callout-cab"));
+                ctags.extend(table.lookup("dim"));
+                ctags.push(self.link_tag(s, &url_cp));
+                let crefs: Vec<&gtk::TextTag> = ctags.iter().collect();
+                buf.insert(end, "   ");
+                let cp_a = buf.create_mark(None, end, true);
+                buf.insert_with_tags(end, "Copiar", &crefs);
+                let cp_z = buf.create_mark(None, end, true);
+                s.link_items.borrow_mut().push(LinkItem {
+                    url: url_cp,
+                    start: cp_a,
+                    end: cp_z,
+                });
+            }
+            buf.insert_with_tags(end, "\n", &trefs);
+        } else {
+            // Sin título (078): un renglón fino de relleno arriba (o enlace «Copiar» si aplica).
+            let mut cab: Vec<gtk::TextTag> = vec![self.indent_tag((depth + 1) * 24)];
+            cab.extend(table.lookup("callout-cab"));
+            if boton_copiar
+                && let Some(raw_body) = extra
+                    .map(|e| e.raw_body.as_str())
+                    .filter(|t| !t.trim().is_empty())
+            {
+                let n = self.0.callouts.get() + 1;
+                self.0.callouts.set(n);
+                let clave = format!("callout-copy-{n}");
+                self.0
+                    .callout_copias
+                    .borrow_mut()
+                    .insert(clave.clone(), raw_body.to_owned());
+                let url_cp = format!("{URL_COPIAR_CALLOUT}{clave}");
+                let mut ctags = cab.clone();
+                ctags.extend(table.lookup("dim"));
+                ctags.push(self.link_tag(s, &url_cp));
+                let cp_a = buf.create_mark(None, end, true);
+                buf.insert_with_tags(end, "Copiar", &ctags.iter().collect::<Vec<_>>());
+                let cp_z = buf.create_mark(None, end, true);
+                s.link_items.borrow_mut().push(LinkItem {
+                    url: url_cp,
+                    start: cp_a,
+                    end: cp_z,
+                });
+                buf.insert_with_tags(end, "\n", &cab.iter().collect::<Vec<_>>());
+            } else {
+                let pie: Vec<gtk::TextTag> = table.lookup("callout-pie").into_iter().collect();
+                buf.insert_with_tags(end, "\n", &pie.iter().collect::<Vec<_>>());
+            }
+            titulo_fin = buf.create_mark(None, end, true);
         }
-        buf.insert_with_tags(end, "\n", &trefs);
         let body_start = end.offset();
         for sub in body {
             self.block(s, end, sub, depth + 1);
@@ -1142,6 +1271,7 @@ impl Reader {
             titulo_fin,
             color,
             icono,
+            sin_titulo,
             cuerpo: cuerpo.map(|(t, _)| t),
             profundidad: depth,
             der: s.embedded.get() as i32 * super::capas::INCRUSTADO_DER,
