@@ -119,6 +119,17 @@ impl Reader {
             BlockKind::Code { lang, text } if lang == "mermaid" => {
                 self.diagrama(s, end, text, &base)
             }
+            BlockKind::Code { lang, text } if lang.eq_ignore_ascii_case("sheet") => {
+                if let Some(ext) = orbital_vault::hojas::parsear_bloque_sheet(text) {
+                    self.tabla_extendida(s, end, &ext, &base);
+                } else {
+                    let mut tags = base.clone();
+                    tags.extend(table.lookup("codeblock"));
+                    let refs: Vec<&gtk::TextTag> = tags.iter().collect();
+                    buf.insert_with_tags(end, text.strip_suffix('\n').unwrap_or(text), &refs);
+                    buf.insert(end, "\n\n");
+                }
+            }
             BlockKind::Carrusel(c) => self.carrusel(s, end, c, &base),
             BlockKind::Galeria(g) => self.galeria(s, end, g, &base),
             // Los bloques de ficha wiki se muestran en la tarjeta lateral (071).
@@ -169,7 +180,13 @@ impl Reader {
                 align,
                 header,
                 rows,
-            } => self.table(s, end, align, header, rows, &base),
+            } => {
+                if let Some(ext) = orbital_vault::hojas::desde_tabla_md(align, header, rows) {
+                    self.tabla_extendida(s, end, &ext, &base);
+                } else {
+                    self.table(s, end, align, header, rows, &base);
+                }
+            }
             BlockKind::Rule => {
                 let space: Vec<gtk::TextTag> = table.lookup("rule-space").into_iter().collect();
                 let rule: Vec<gtk::TextTag> = table.lookup("rule").into_iter().collect();
@@ -1123,6 +1140,88 @@ impl Reader {
             .build();
         table.add(&t);
         t
+    }
+
+    /// Renderiza una tabla extendida (`colspan`/`rowspan`, cabeceras verticales, estilos o bloque
+    /// ` ```sheet `, 076) como grilla nativa `gtk::Grid`.
+    fn tabla_extendida(
+        &self,
+        s: &RenderState,
+        end: &mut gtk::TextIter,
+        ext: &orbital_vault::hojas::TablaExtendida,
+        _base: &[gtk::TextTag],
+    ) {
+        let grid = gtk::Grid::builder()
+            .row_spacing(1)
+            .column_spacing(1)
+            .css_classes(["orbital-sheet"])
+            .build();
+        grid.update_property(&[gtk::accessible::Property::Label("Tabla extendida")]);
+        for celda in &ext.celdas {
+            let xalign = match celda.alineacion {
+                Align::None | Align::Left => 0.0,
+                Align::Center => 0.5,
+                Align::Right => 1.0,
+            };
+            let mut markup = String::new();
+            let mut span_attrs = String::new();
+            if let Some(fg) = &celda.estilo.color {
+                span_attrs.push_str(&format!(" foreground=\"{}\"", glib::markup_escape_text(fg)));
+            }
+            if let Some(bg) = &celda.estilo.fondo {
+                span_attrs.push_str(&format!(" background=\"{}\"", glib::markup_escape_text(bg)));
+            }
+            if celda.es_cabecera || celda.estilo.negrita {
+                span_attrs.push_str(" weight=\"bold\"");
+            }
+            if celda.estilo.cursiva {
+                span_attrs.push_str(" style=\"italic\"");
+            }
+            let esc = glib::markup_escape_text(&celda.texto);
+            if span_attrs.is_empty() {
+                markup.push_str(&esc);
+            } else {
+                markup.push_str(&format!("<span{span_attrs}>{esc}</span>"));
+            }
+
+            let lbl = gtk::Label::builder()
+                .use_markup(true)
+                .label(&markup)
+                .xalign(xalign)
+                .wrap(true)
+                .selectable(true)
+                .hexpand(true)
+                .vexpand(true)
+                .build();
+            let caja = gtk::Box::builder()
+                .orientation(gtk::Orientation::Horizontal)
+                .hexpand(true)
+                .vexpand(true)
+                .css_classes(if celda.es_cabecera {
+                    vec!["orbital-sheet-celda", "orbital-sheet-cab"]
+                } else {
+                    vec!["orbital-sheet-celda"]
+                })
+                .build();
+            caja.append(&lbl);
+            grid.attach(
+                &caja,
+                celda.col as i32,
+                celda.fila as i32,
+                celda.colspan as i32,
+                celda.rowspan as i32,
+            );
+        }
+        let sc = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .child(&grid)
+            .build();
+        let w: gtk::Widget = sc.upcast();
+        self.track_wide(&w);
+        self.anchor(s, end, w);
+        s.buffer.insert(end, "\n\n");
     }
 
     /// Tabla como texto con tabulaciones: sin widgets, seleccionable y barata de dibujar.

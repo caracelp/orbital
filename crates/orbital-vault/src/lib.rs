@@ -27,6 +27,7 @@ pub mod fold;
 pub mod formulas;
 pub mod galeria;
 pub mod historial;
+pub mod hojas;
 pub mod html_edit;
 pub mod html_text;
 pub mod iconos;

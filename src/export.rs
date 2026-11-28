@@ -49,7 +49,9 @@ border-radius:10px;background:var(--ficha-fondo,#f8f8fa);color:var(--ficha-texto
 .orbital-brick{background:var(--orbital-blur-brick-color,#1a1a1c);color:var(--orbital-blur-brick-color,#1a1a1c);border-radius:2px;padding:0 0.15em;user-select:none}\
 .orbital-bone{background:var(--orbital-blur-bone-color,#1a1a1c);color:transparent;border-radius:1.2em;padding:0 0.35em;transition:background 0.15s,color 0.15s}\
 .orbital-bone:hover{background:transparent;color:inherit}\
-.orbital-ofuscado-bloque{margin:0.75em 0;white-space:pre-wrap;padding:0.5em 0.75em;border-radius:6px}";
+.orbital-ofuscado-bloque{margin:0.75em 0;white-space:pre-wrap;padding:0.5em 0.75em;border-radius:6px}\
+table.orbital-sheet{border-collapse:collapse;margin:0.85em 0;width:100%}\
+table.orbital-sheet th{background:#f2edf4;font-weight:700}";
 
 /// Título de la página: el título de la nota (frontmatter) o el nombre del archivo.
 fn titulo(texto: &str, defecto: &str) -> String {
@@ -260,7 +262,30 @@ fn con_medios<'a>(
     let mut generado: Option<(String, String)> = None;
     // Un bloque ofuscado (074): modo y cuerpo.
     let mut ofuscado: Option<(orbital_vault::spoilers::ModoOfuscado, String)> = None;
+    // Un bloque `sheet` de tabla extendida (076).
+    let mut sheet: Option<String> = None;
     eventos.filter_map(move |(ev, rango)| {
+        if let Some(texto) = &mut sheet {
+            return match ev {
+                Event::Text(t) => {
+                    texto.push_str(&t);
+                    None
+                }
+                Event::End(TagEnd::CodeBlock) => {
+                    let texto = sheet.take()?;
+                    let html = orbital_vault::hojas::parsear_bloque_sheet(&texto)
+                        .map(|t| orbital_vault::hojas::tabla_extendida_a_html(&t))
+                        .unwrap_or_else(|| {
+                            format!(
+                                "<pre><code class=\"language-sheet\">{}</code></pre>",
+                                orbital_formulas::html::escapar_atributo(&texto)
+                            )
+                        });
+                    Some((Event::Html((html + "\n").into()), rango))
+                }
+                _ => None,
+            };
+        }
         if let Some((_, texto)) = &mut ofuscado {
             return match ev {
                 Event::Text(t) => {
@@ -345,6 +370,10 @@ fn con_medios<'a>(
         }
         if let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) = &ev {
             let lang = info.split_whitespace().next().unwrap_or("");
+            if lang.eq_ignore_ascii_case("sheet") {
+                sheet = Some(String::new());
+                return None;
+            }
             if let Some(modo) = match lang.to_ascii_lowercase().as_str() {
                 "blur" => Some(orbital_vault::spoilers::ModoOfuscado::Blur),
                 "blur-brick" => Some(orbital_vault::spoilers::ModoOfuscado::Brick),
@@ -374,6 +403,10 @@ fn con_medios<'a>(
                 medio_de_parrafo(&cuerpo[rango.clone()], medios)
                     .or_else(|| parrafo_con_medios(&cuerpo[rango.clone()], medios)),
                 TagEnd::Paragraph,
+            ),
+            Event::Start(Tag::Table(_)) => (
+                orbital_vault::hojas::exportar_tabla_md_si_extendida(&cuerpo[rango.clone()]),
+                TagEnd::Table,
             ),
             Event::Start(Tag::Image { dest_url, .. }) => {
                 (medio_de_imagen(dest_url, medios), TagEnd::Image)

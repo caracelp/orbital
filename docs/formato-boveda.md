@@ -1153,6 +1153,14 @@ En vista Lectura (sin alterar el Markdown en disco; configurables en **Preferenc
 - **Reglas contextuales**: `Nota:` / `Note:` (viñeta `*`, prefijo acentuado y resto en cursiva), `Término | Definición`, líneas terminadas en `!` (negrita acentuada ocultando el `!`), `ej. ` / `ex. `, cursiva en `(paréntesis)` y `"comillas"`, y subrayado sutil en años de 4 dígitos.
 - En Código, `Alt+Mayús+Arriba` y `Alt+Mayús+Abajo` saltan al ítem hermano con la misma sangría dentro del mismo padre.
 
+## Tablas extendidas y bloques `sheet`
+
+Extensión compatible sobre las tablas GFM estándar (sin afectar a las tablas comunes):
+
+- **Combinación de celdas**: `<` fusiona con la celda izquierda (`colspan`) y `^` fusiona con la superior (`rowspan`), incluso formando bloques rectangulares.
+- **Cabeceras verticales**: una columna hecha solo de guiones (`| - |` / `| --- |`) convierte las columnas a su izquierda en encabezados verticales.
+- **Estilos inline y bloques ` ```sheet `**: en tablas normales se pueden estilizar celdas con `dato ~ { color: "#ff8cc6", backgroundColor: "#2a2030", text-align: "right" }`. En un bloque ` ```sheet ` se pueden declarar `classes: { c1: { ... } }` arriba de `---` y aplicar `~ .c1` a celdas, columnas (en el separador horizontal), filas (en el separador vertical) o a la tabla completa (`--- ~ { ... }`). Se renderizan con grilla nativa (`colspan`/`rowspan`) y se exportan fielmente a HTML.
+
 ## Autocompletado inteligente y diccionarios
 
 - En vista Código (Markdown), Orbital sugiere automáticamente al escribir palabras de ≥ 3 letras:
