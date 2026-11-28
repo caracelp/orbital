@@ -274,6 +274,21 @@ impl Window {
             simple("pegar-url-en-seleccion", |w| {
                 w.0.code_editor.pegar_url_en_seleccion();
             }),
+            simple("menu-bloque", |w| {
+                w.0.code_editor.abrir_menu_bloque_actual();
+            }),
+            simple("subir-bloque", |w| {
+                w.0.code_editor.mover_bloque_actual(true);
+            }),
+            simple("bajar-bloque", |w| {
+                w.0.code_editor.mover_bloque_actual(false);
+            }),
+            simple("duplicar-bloque", |w| {
+                w.0.code_editor.duplicar_bloque_actual();
+            }),
+            simple("eliminar-bloque", |w| {
+                w.0.code_editor.eliminar_bloque_actual();
+            }),
             gio::ActionEntry::builder("alternar-carpeta-plantillas-de")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate({
@@ -612,6 +627,16 @@ impl Window {
             None,
             true,
         ),
+        (
+            "Menú de bloque (convertir, duplicar, eliminar)",
+            "menu-bloque",
+            None,
+            true,
+        ),
+        ("Subir bloque actual", "subir-bloque", None, true),
+        ("Bajar bloque actual", "bajar-bloque", None, true),
+        ("Duplicar bloque actual", "duplicar-bloque", None, true),
+        ("Eliminar bloque actual", "eliminar-bloque", None, true),
         ("Archivar la nota", "archive", Some("Ctrl+Mayús+A"), true),
         (
             "Pegar imagen como adjunto",
@@ -814,6 +839,7 @@ impl Window {
                 let this = self.clone();
                 move || {
                     this.recargar_config_fichas();
+                    this.0.code_editor.refrescar_manijas();
                     if this.0.code_editor.has_generated() {
                         this.0.code_editor.render_now();
                     }
