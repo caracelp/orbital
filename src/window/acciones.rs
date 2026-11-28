@@ -289,6 +289,18 @@ impl Window {
             simple("eliminar-bloque", |w| {
                 w.0.code_editor.eliminar_bloque_actual();
             }),
+            simple("ofuscar-blur", |w| {
+                w.0.code_editor
+                    .ofuscar_seleccion(orbital_vault::spoilers::ModoOfuscado::Blur);
+            }),
+            simple("ofuscar-brick", |w| {
+                w.0.code_editor
+                    .ofuscar_seleccion(orbital_vault::spoilers::ModoOfuscado::Brick);
+            }),
+            simple("ofuscar-bone", |w| {
+                w.0.code_editor
+                    .ofuscar_seleccion(orbital_vault::spoilers::ModoOfuscado::Bone);
+            }),
             gio::ActionEntry::builder("alternar-carpeta-plantillas-de")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate({
@@ -637,6 +649,19 @@ impl Window {
         ("Bajar bloque actual", "bajar-bloque", None, true),
         ("Duplicar bloque actual", "duplicar-bloque", None, true),
         ("Eliminar bloque actual", "eliminar-bloque", None, true),
+        ("Ofuscar selección (Blur)", "ofuscar-blur", None, true),
+        (
+            "Censurar selección (Brick, sin revelar)",
+            "ofuscar-brick",
+            None,
+            true,
+        ),
+        (
+            "Ocultar selección como barra (Bone)",
+            "ofuscar-bone",
+            None,
+            true,
+        ),
         ("Archivar la nota", "archive", Some("Ctrl+Mayús+A"), true),
         (
             "Pegar imagen como adjunto",

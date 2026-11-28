@@ -353,6 +353,13 @@ impl Reader {
         origen: usize,
     ) {
         use orbital_vault::spoilers::SpoilerKind;
+        if matches!(
+            sp.kind,
+            SpoilerKind::Blur | SpoilerKind::BlurBrick | SpoilerKind::BlurBone
+        ) {
+            self.ofuscado_bloque(s, end, sp, depth);
+            return;
+        }
         let buf = &s.buffer;
         let table = buf.tag_table();
         let n = self.0.callouts.get() + 1;
@@ -404,6 +411,7 @@ impl Reader {
             SpoilerKind::Texto => "Spoiler",
             SpoilerKind::Markdown => "Spoiler (Markdown)",
             SpoilerKind::Env => "Spoiler (Variables de entorno)",
+            SpoilerKind::Blur | SpoilerKind::BlurBrick | SpoilerKind::BlurBone => "Ofuscado",
         };
         let mut t_mostrar = link_base.clone();
         t_mostrar.push(enlace_toggle.clone());
@@ -445,7 +453,10 @@ impl Reader {
 
         let body_start = end.offset();
         match sp.kind {
-            SpoilerKind::Texto => {
+            SpoilerKind::Texto
+            | SpoilerKind::Blur
+            | SpoilerKind::BlurBrick
+            | SpoilerKind::BlurBone => {
                 let mut t_code = vec![self.indent_tag((depth + 1) * 24)];
                 t_code.extend(table.lookup("code"));
                 let refs: Vec<&gtk::TextTag> = t_code.iter().collect();
@@ -1341,6 +1352,12 @@ impl Reader {
                     buf.insert_with_tags(end, &format!("[^{nombre}]"), &refs);
                 }
                 Inline::Code(t) => {
+                    if let Some((modo, contenido)) =
+                        orbital_vault::spoilers::parsear_inline_ofuscado(t)
+                    {
+                        self.ofuscado_inline(s, end, modo, contenido, tags);
+                        continue;
+                    }
                     let mut more = tags.to_vec();
                     more.extend(table.lookup("code"));
                     let refs: Vec<&gtk::TextTag> = more.iter().collect();
@@ -1521,6 +1538,138 @@ impl Reader {
                 }
             }
         }
+    }
+
+    /// Bloque ofuscado (`blur`, `blur-brick`, `blur-bone`, 074): puro texto y etiquetas.
+    fn ofuscado_bloque(
+        &self,
+        s: &RenderState,
+        end: &mut gtk::TextIter,
+        sp: &orbital_vault::spoilers::Spoiler,
+        depth: i32,
+    ) {
+        use orbital_vault::spoilers::{ModoOfuscado, SpoilerKind};
+        let modo = match sp.kind {
+            SpoilerKind::BlurBrick => ModoOfuscado::Brick,
+            SpoilerKind::BlurBone => ModoOfuscado::Bone,
+            _ => ModoOfuscado::Blur,
+        };
+        let indent = self.indent_tag(depth * 24 + 12);
+        let tags = vec![indent];
+        self.ofuscado_inline(s, end, modo, &sp.raw, &tags);
+        s.buffer.insert(end, "\n\n");
+    }
+
+    /// Renderiza un tramo o bloque ofuscado (Blur, Brick o Bone, 074) sin widgets anclados.
+    fn ofuscado_inline(
+        &self,
+        s: &RenderState,
+        end: &mut gtk::TextIter,
+        modo: orbital_vault::spoilers::ModoOfuscado,
+        contenido: &str,
+        tags: &[gtk::TextTag],
+    ) {
+        use orbital_vault::spoilers::{ModoOfuscado, barra_wireframe, redactar_bloques_solidos};
+        let buf = &s.buffer;
+        let table = buf.tag_table();
+
+        // Brick: censura permanente con █ (nunca se revela con hover ni Ctrl+Alt+S).
+        if modo == ModoOfuscado::Brick {
+            let brick_tag = table.lookup("ofuscado-brick").unwrap_or_else(|| {
+                let t = gtk::TextTag::builder()
+                    .name("ofuscado-brick")
+                    .background("#23222a")
+                    .foreground("#d8d5df")
+                    .build();
+                table.add(&t);
+                t
+            });
+            let mut t_all = tags.to_vec();
+            t_all.push(brick_tag);
+            let redactado = redactar_bloques_solidos(contenido);
+            buf.insert_with_tags(end, &redactado, &t_all.iter().collect::<Vec<_>>());
+            return;
+        }
+
+        let n = self.0.callouts.get() + 1;
+        self.0.callouts.set(n);
+        let nombre = format!("ofuscado-hover-{n}");
+        let visible = self.0.spoilers_visible.get();
+        self.0.spoiler_tags.borrow_mut().push(nombre.clone());
+        let url = format!("{URL_CALLOUT}{nombre}");
+        let link_tag = self.link_tag(s, &url);
+
+        let (mascara, estilo_oculto) = match modo {
+            ModoOfuscado::Blur => {
+                let tag = table.lookup("ofuscado-blur").unwrap_or_else(|| {
+                    let t = gtk::TextTag::builder()
+                        .name("ofuscado-blur")
+                        .background("#282630")
+                        .foreground("#524e60")
+                        .build();
+                    table.add(&t);
+                    t
+                });
+                let m: String = contenido
+                    .chars()
+                    .map(|c| if c.is_whitespace() { c } else { '▒' })
+                    .collect();
+                (m, tag)
+            }
+            ModoOfuscado::Bone | ModoOfuscado::Brick => {
+                let tag = table.lookup("ofuscado-bone").unwrap_or_else(|| {
+                    let t = gtk::TextTag::builder()
+                        .name("ofuscado-bone")
+                        .background("#2d2b36")
+                        .foreground("#a8a3b6")
+                        .build();
+                    table.add(&t);
+                    t
+                });
+                (barra_wireframe(contenido), tag)
+            }
+        };
+        let estilo_visible = table.lookup("ofuscado-visible").unwrap_or_else(|| {
+            let t = gtk::TextTag::builder()
+                .name("ofuscado-visible")
+                .background("#24202c")
+                .build();
+            table.add(&t);
+            t
+        });
+        let tag_mostrar = self.new_tag(
+            s,
+            gtk::TextTag::builder()
+                .name(format!("{nombre}-mostrar"))
+                .invisible(visible)
+                .build(),
+        );
+        let tag_contenido = self.new_tag(
+            s,
+            gtk::TextTag::builder()
+                .name(&nombre)
+                .invisible(!visible)
+                .build(),
+        );
+
+        let start_mark = buf.create_mark(None, end, true);
+        let mut t_oculto = tags.to_vec();
+        t_oculto.push(link_tag.clone());
+        t_oculto.push(estilo_oculto);
+        t_oculto.push(tag_mostrar);
+        buf.insert_with_tags(end, &mascara, &t_oculto.iter().collect::<Vec<_>>());
+
+        let mut t_vis = tags.to_vec();
+        t_vis.push(link_tag);
+        t_vis.push(estilo_visible);
+        t_vis.push(tag_contenido);
+        buf.insert_with_tags(end, contenido, &t_vis.iter().collect::<Vec<_>>());
+        let end_mark = buf.create_mark(None, end, false);
+        s.link_items.borrow_mut().push(LinkItem {
+            url,
+            start: start_mark,
+            end: end_mark,
+        });
     }
 
     pub(super) fn image(

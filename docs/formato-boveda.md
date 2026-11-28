@@ -1136,6 +1136,15 @@ Sintaxis 100 % Markdown sin HTML ni JavaScript en disco:
 - `||texto oculto||`: spoiler en línea que se muestra tapado en Lectura/Dividida y se revela/oculta con clic o teclado (`\||` para escribir literal).
 - `Ctrl+Alt+S` (o desde la paleta): muestra u oculta todos los spoilers de la nota abierta.
 
+### Ofuscación y redacción visual (Blur, Brick, Bone)
+
+Complementa los spoilers conservando el texto original intacto en el archivo Markdown:
+
+- **Blur** (`` `~{texto}` `` o ```` ```blur ````): texto ofuscado que se revela al pasar el mouse (configurable en **Preferencias → Editor**) o al hacer clic.
+- **Brick** (`` `~[texto]` `` o ```` ```blur-brick ````): redacción censurada con bloques sólidos `█`; no se revela al pasar el mouse ni con `Ctrl+Alt+S` (pensado para capturas de pantalla).
+- **Bone** (`` `~(texto)` `` o ```` ```blur-bone ````): barras estilo *wireframe/skeleton*, revelables al pasar el mouse o al hacer clic.
+- En exportación HTML generan `.orbital-blur` (`filter: blur(...)`), `.orbital-brick` y `.orbital-bone`, personalizables con variables CSS (`--orbital-blur-filter`, `--orbital-blur-brick-color`, `--orbital-blur-bone-color`).
+
 ## Autocompletado inteligente y diccionarios
 
 - En vista Código (Markdown), Orbital sugiere automáticamente al escribir palabras de ≥ 3 letras:

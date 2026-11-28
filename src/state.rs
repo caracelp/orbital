@@ -49,6 +49,8 @@ pub struct AppState {
     pub block_handle_visibility: String,
     /// Estilo de ícono de la manija de bloques (073): `puntos`, `punto`, `lineas`, `cuadrado`.
     pub block_handle_style: String,
+    /// Desactiva revelar texto ofuscado (`~{...}` / `~(...)`) al pasar el mouse (074).
+    pub disable_blur_hover: bool,
     /// Valores por defecto de la tabla de contenidos (035): los toma un ` ```toc ` que no
     /// escribe esa opción.
     pub toc: orbital_vault::toc::TocDefaults,
@@ -153,6 +155,11 @@ impl AppState {
             .and_then(|e| e.value.as_text())
             .map(str::to_owned)
             .unwrap_or_default();
+        let disable_blur_hover = find(&entries, "blur_hover").is_some_and(|e| match &e.value {
+            PropValue::Bool(b) => !*b,
+            PropValue::Text(s) => s == "false",
+            _ => false,
+        });
         let toc = toc_from(&entries);
         let indice = indice_from(&entries);
         let text_colors = match find(&entries, "text_colors").map(|e| &e.value) {
@@ -183,6 +190,7 @@ impl AppState {
             url_paste_empty_mode,
             block_handle_visibility,
             block_handle_style,
+            disable_blur_hover,
             toc,
             indice,
             text_colors,
@@ -294,6 +302,9 @@ impl AppState {
                 "block_handle_style",
                 PropValue::Text(self.block_handle_style.clone()),
             ));
+        }
+        if self.disable_blur_hover {
+            entries.push(("blur_hover", PropValue::Bool(false)));
         }
         toc_entries(&self.toc, &mut entries);
         indice_entries(&self.indice, &mut entries);

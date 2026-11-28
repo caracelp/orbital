@@ -43,7 +43,13 @@ border-radius:10px;background:var(--ficha-fondo,#f8f8fa);color:var(--ficha-texto
 .orbital-ficha-swatch{display:inline-block;width:0.9em;height:0.9em;border-radius:3px;border:1px solid rgba(0,0,0,0.25);vertical-align:middle}\
 .orbital-ficha-tags{padding:0.5em 0.7em;display:flex;flex-wrap:wrap;gap:0.3em}\
 .orbital-ficha-tag{font-size:0.8em;padding:0.1em 0.45em;border-radius:999px;background:rgba(0,0,0,0.07)}\
-@media(max-width:680px){aside.orbital-ficha{float:none;width:100%;margin:0 0 1em 0}}";
+@media(max-width:680px){aside.orbital-ficha{float:none;width:100%;margin:0 0 1em 0}}\
+.orbital-blur{filter:blur(var(--orbital-blur-filter,5px));transition:filter 0.15s ease}\
+.orbital-blur:hover{filter:blur(0)}\
+.orbital-brick{background:var(--orbital-blur-brick-color,#1a1a1c);color:var(--orbital-blur-brick-color,#1a1a1c);border-radius:2px;padding:0 0.15em;user-select:none}\
+.orbital-bone{background:var(--orbital-blur-bone-color,#1a1a1c);color:transparent;border-radius:1.2em;padding:0 0.35em;transition:background 0.15s,color 0.15s}\
+.orbital-bone:hover{background:transparent;color:inherit}\
+.orbital-ofuscado-bloque{margin:0.75em 0;white-space:pre-wrap;padding:0.5em 0.75em;border-radius:6px}";
 
 /// Título de la página: el título de la nota (frontmatter) o el nombre del archivo.
 fn titulo(texto: &str, defecto: &str) -> String {
@@ -94,6 +100,25 @@ fn es_generado(lang: &str) -> bool {
         lang,
         "indice" | "toc" | "table-of-contents" | "tabla-de-contenidos"
     )
+}
+
+fn ofuscado_html(
+    modo: orbital_vault::spoilers::ModoOfuscado,
+    contenido: &str,
+    bloque: bool,
+) -> String {
+    use orbital_formulas::html::escapar_atributo as esc;
+    use orbital_vault::spoilers::{ModoOfuscado, redactar_bloques_solidos};
+    let (clase, texto) = match modo {
+        ModoOfuscado::Blur => ("orbital-blur", esc(contenido)),
+        ModoOfuscado::Brick => ("orbital-brick", esc(&redactar_bloques_solidos(contenido))),
+        ModoOfuscado::Bone => ("orbital-bone", esc(contenido)),
+    };
+    if bloque {
+        format!("<div class=\"orbital-ofuscado-bloque {clase}\">{texto}</div>")
+    } else {
+        format!("<span class=\"{clase}\">{texto}</span>")
+    }
 }
 
 impl Medios<'_> {
@@ -233,7 +258,23 @@ fn con_medios<'a>(
     let mut galeria: Option<String> = None;
     // Un bloque generado (036): lenguaje y cuerpo.
     let mut generado: Option<(String, String)> = None;
+    // Un bloque ofuscado (074): modo y cuerpo.
+    let mut ofuscado: Option<(orbital_vault::spoilers::ModoOfuscado, String)> = None;
     eventos.filter_map(move |(ev, rango)| {
+        if let Some((_, texto)) = &mut ofuscado {
+            return match ev {
+                Event::Text(t) => {
+                    texto.push_str(&t);
+                    None
+                }
+                Event::End(TagEnd::CodeBlock) => {
+                    let (modo, texto) = ofuscado.take()?;
+                    let html = ofuscado_html(modo, texto.trim_end_matches('\n'), true);
+                    Some((Event::Html((html + "\n").into()), rango))
+                }
+                _ => None,
+            };
+        }
         if let Some((_, texto)) = &mut generado {
             return match ev {
                 Event::Text(t) => {
@@ -301,6 +342,26 @@ fn con_medios<'a>(
         {
             carrusel = Some(String::new());
             return None;
+        }
+        if let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) = &ev {
+            let lang = info.split_whitespace().next().unwrap_or("");
+            if let Some(modo) = match lang.to_ascii_lowercase().as_str() {
+                "blur" => Some(orbital_vault::spoilers::ModoOfuscado::Blur),
+                "blur-brick" => Some(orbital_vault::spoilers::ModoOfuscado::Brick),
+                "blur-bone" => Some(orbital_vault::spoilers::ModoOfuscado::Bone),
+                _ => None,
+            } {
+                ofuscado = Some((modo, String::new()));
+                return None;
+            }
+        }
+        if let Event::Code(c) = &ev
+            && let Some((modo, contenido)) = orbital_vault::spoilers::parsear_inline_ofuscado(c)
+        {
+            return Some((
+                Event::InlineHtml(ofuscado_html(modo, contenido, false).into()),
+                rango,
+            ));
         }
         if let Some(fin) = &saltar {
             if matches!(&ev, Event::End(t) if t == fin) {

@@ -68,6 +68,7 @@ impl Reader {
                 if i.hover_plegable.take().is_some() {
                     i.view.queue_draw();
                 }
+                Reader(i.clone()).actualizar_hover_ofuscado(None);
                 i.zona.set(None);
             }
         });
@@ -104,6 +105,18 @@ impl Reader {
         if i.hover_plegable.replace(nueva) != nueva {
             i.view.queue_draw();
         }
+        let ofuscado_bajo = bajo.and_then(|it| {
+            it.tags().into_iter().find_map(|tag| {
+                let n = tag.name()?;
+                let s = n.as_str();
+                if s.starts_with("ofuscado-hover-") {
+                    Some(s.strip_suffix("-mostrar").unwrap_or(s).to_owned())
+                } else {
+                    None
+                }
+            })
+        });
+        self.actualizar_hover_ofuscado(ofuscado_bajo);
         let zona = if self.accion_en(bx, by).is_some() || bajo.is_some_and(|it| self.es_enlace(&it))
         {
             Zona::Mano
