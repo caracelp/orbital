@@ -204,6 +204,7 @@ impl Editor {
         self.0.completion.popdown();
         self.0.generation.set(self.0.generation.get() + 1);
         self.0.reader.reset();
+        self.0.ficha_panel.limpiar();
         self.reiniciar_plegado();
         *self.0.session.borrow_mut() = None;
     }

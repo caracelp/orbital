@@ -1151,6 +1151,13 @@ Sintaxis 100 % Markdown sin HTML ni JavaScript en disco:
 - `.orbital/estilos/*.css`: snippets CSS GTK opcionales que se activan desde **Preferencias → Estilo**. Si un snippet incluye un comentario `/* @settings ... */` en YAML (`heading`, `variable-color`, `variable-text`, `variable-number`, `variable-number-slider`, `variable-select`, `class-toggle`), Orbital genera automáticamente sus controles gráficos y aplica los cambios en vivo.
 - Desde **Preferencias → Estilo** también se puede verificar el contraste WCAG AA del acento, copiar/importar un perfil YAML por portapapeles o restablecer el estilo predeterminado.
 
+## Fichas Wiki (Infobox unificada)
+
+- **Frontmatter YAML (`infobox:` o `ficha:`, formato por defecto)**: soporta `esquema`/`template`, `sobretitulo`/`supertitle`, `titulo`/`title`, `subtitulo`/`subtitle`, `imagen`/`image` + `epigrafe`/`caption` o galería multi-imagen `imagenes`/`images` (con pestañas `etiqueta`/`label`), `propiedad_imagen`/`imageProperty` (respaldo desde una propiedad plana como `cover`), `tags`, `mostrar_tags`/`showTags`, `colores`/`colors` y `campos`/`fields` (con divisores `- seccion:` y pares `- Clave: Valor`).
+- **Bloques en el cuerpo (compatibilidad Make-a-Wiki)**: también reconoce bloques cercados ` ```ficha `, ` ```infobox ` o con el `id` de cualquier esquema (` ```personaje `, ` ```character `, ` ```lugar `, ` ```objeto `, ` ```faccion `, ` ```articulo `…), los muestra en la tarjeta lateral en Lectura sin duplicar el YAML crudo y los exporta como `<aside class="orbital-ficha">` en HTML.
+- **Esquemas en `.orbital/fichas.yaml`** (sincronizado con Google Drive): incluye 5 esquemas editables de fábrica (Personaje, Lugar, Objeto, Facción y Artículo) con campos tipados (`texto`, `eleccion` con colores de badge por valor, `insignias`, `lista`, `color`, `multilinea`), visibilidad individual en tarjeta (`visible: false`), carpeta destino, patrón de nombre de archivo, secciones `###` del cuerpo y espejo automático a propiedades planas del frontmatter (`cover`, `avatar`, `color`, etc.) para **Bases** y **Dataview**.
+- Al renombrar o mover una imagen desde Orbital, las rutas `image:`/`imagen:`/`cover:`/`avatar:` dentro de fichas también se actualizan automáticamente.
+
 
 
 

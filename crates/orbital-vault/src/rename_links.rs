@@ -47,9 +47,16 @@ impl Vault {
             count += 1;
         }
         if count == 0 {
+            if !is_html {
+                return crate::fichas::reescribir_imagen_en_texto(text, old, new);
+            }
             return (text.to_owned(), 0);
         }
         out.push_str(&text[last..]);
+        if !is_html {
+            let (out2, extra) = crate::fichas::reescribir_imagen_en_texto(&out, old, new);
+            return (out2, count + extra);
+        }
         (out, count)
     }
 

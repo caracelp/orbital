@@ -31,7 +31,7 @@ pub fn show(
     page.add(&editor_group(persist));
     let on_lectura: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(on_lectura);
     page.add(&toc_group(persist, on_lectura.clone()));
-    page.add(&indice_group(persist, on_lectura));
+    page.add(&indice_group(persist, on_lectura.clone()));
     let group = adw::PreferencesGroup::builder()
         .title("Notas")
         .description("Se guardan en .orbital/config.yaml, dentro de la bóveda.")
@@ -69,6 +69,7 @@ pub fn show(
     page.add(&group);
     dialog.add(&page);
     dialog.add(&estilo_page(root.clone(), persist, &dialog));
+    dialog.add(&fichas_page(root.clone(), persist, &dialog, on_lectura));
 
     let on_saved = std::rc::Rc::new(on_saved);
     dialog.connect_closed(move |_| {
@@ -880,4 +881,246 @@ fn agregar_controles_snippet(
             TipoControlEstilo::Elegir(_) => {}
         }
     }
+}
+
+/// Pestaña «Fichas» (071): esquemas de fichas wiki en `.orbital/fichas.yaml`, propiedad de imagen
+/// por defecto e importar/exportar esquemas en YAML o JSON.
+fn fichas_page(
+    root: PathBuf,
+    persist: bool,
+    dialog: &adw::PreferencesDialog,
+    on_lectura: std::rc::Rc<dyn Fn()>,
+) -> adw::PreferencesPage {
+    use orbital_vault::fichas::{self, ConfigFichas, EsquemaFicha};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let page = adw::PreferencesPage::builder()
+        .title("Fichas")
+        .icon_name("x-office-address-book-symbolic")
+        .build();
+
+    let cfg = Rc::new(RefCell::new(fichas::cargar_config_fichas(&root)));
+    let guardar = {
+        let root = root.clone();
+        let on_lectura = on_lectura.clone();
+        Rc::new(move |nuevo: ConfigFichas| {
+            if persist {
+                let r = root.clone();
+                let on_l = on_lectura.clone();
+                glib::spawn_future_local(async move {
+                    let _ = gio::spawn_blocking(move || {
+                        let ctx = crate::write_ctx::now(None);
+                        fichas::guardar_config_fichas(&r, &nuevo, &ctx)
+                    })
+                    .await;
+                    on_l();
+                });
+            } else {
+                on_lectura();
+            }
+        })
+    };
+
+    let g_gen = adw::PreferencesGroup::builder()
+        .title("General")
+        .description("Se guardan en .orbital/fichas.yaml (sincronizado con Google Drive).")
+        .build();
+    let e_img = adw::EntryRow::builder()
+        .title("Propiedad de imagen de respaldo (ej. cover)")
+        .text(&cfg.borrow().propiedad_imagen_defecto)
+        .build();
+    {
+        let cfg = cfg.clone();
+        let guardar = guardar.clone();
+        al_escribir(&e_img, move |t| {
+            let nuevo = {
+                let mut g = cfg.borrow_mut();
+                if g.propiedad_imagen_defecto == t {
+                    return;
+                }
+                g.propiedad_imagen_defecto = t;
+                g.clone()
+            };
+            guardar(nuevo);
+        });
+    }
+    g_gen.add(&e_img);
+    page.add(&g_gen);
+
+    let g_esq = adw::PreferencesGroup::builder()
+        .title("Esquemas de fichas")
+        .description("Usados en «Nueva ficha wiki…» y en el editor visual.")
+        .build();
+    let list_box = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    g_esq.add(&list_box);
+    page.add(&g_esq);
+
+    type RefrescoSlot = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+    let poblar: RefrescoSlot = Rc::new(RefCell::new(None));
+    {
+        let cfg = cfg.clone();
+        let guardar = guardar.clone();
+        let list_box = list_box.clone();
+        let dlg = dialog.clone();
+        let poblar_c = poblar.clone();
+        let f: Rc<dyn Fn()> = Rc::new(move || {
+            while let Some(c) = list_box.first_child() {
+                list_box.remove(&c);
+            }
+            let esquemas = cfg.borrow().esquemas.clone();
+            let puede_borrar = esquemas.len() > 1;
+            for (idx, esq) in esquemas.into_iter().enumerate() {
+                let campos_resumen = esq
+                    .campos
+                    .iter()
+                    .map(|c| c.etiqueta.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let row = adw::ExpanderRow::builder()
+                    .title(&esq.nombre)
+                    .subtitle(format!(
+                        "id: {} · carpeta: {} · {} campos",
+                        esq.id,
+                        esq.carpeta,
+                        esq.campos.len()
+                    ))
+                    .build();
+                let info = adw::ActionRow::builder()
+                    .title("Campos")
+                    .subtitle(&campos_resumen)
+                    .build();
+                row.add_row(&info);
+                let acciones = gtk::Box::builder()
+                    .orientation(gtk::Orientation::Horizontal)
+                    .spacing(6)
+                    .margin_top(6)
+                    .margin_bottom(6)
+                    .margin_start(12)
+                    .margin_end(12)
+                    .build();
+                let btn_copiar = gtk::Button::builder()
+                    .label("Copiar YAML")
+                    .icon_name("edit-copy-symbolic")
+                    .build();
+                {
+                    let esq_y = esq.a_yaml();
+                    let d = dlg.clone();
+                    btn_copiar.connect_clicked(move |_| {
+                        d.clipboard().set_text(&esq_y);
+                        d.add_toast(adw::Toast::new("Esquema copiado al portapapeles"));
+                    });
+                }
+                acciones.append(&btn_copiar);
+                if puede_borrar {
+                    let btn_del = gtk::Button::builder()
+                        .label("Eliminar")
+                        .css_classes(["destructive-action"])
+                        .build();
+                    let cfg = cfg.clone();
+                    let guardar = guardar.clone();
+                    let poblar_c = poblar_c.clone();
+                    let d = dlg.clone();
+                    btn_del.connect_clicked(move |_| {
+                        let nuevo = {
+                            let mut g = cfg.borrow_mut();
+                            if idx < g.esquemas.len() && g.esquemas.len() > 1 {
+                                g.esquemas.remove(idx);
+                            }
+                            g.clone()
+                        };
+                        guardar(nuevo);
+                        if let Some(cb) = poblar_c.borrow().as_ref() {
+                            cb();
+                        }
+                        d.add_toast(adw::Toast::new("Esquema eliminado"));
+                    });
+                    acciones.append(&btn_del);
+                }
+                row.add_row(&acciones);
+                list_box.append(&row);
+            }
+        });
+        f();
+        *poblar.borrow_mut() = Some(f);
+    }
+
+    let g_imp = adw::PreferencesGroup::builder()
+        .title("Importar y restablecer")
+        .build();
+    let row_imp = adw::ActionRow::builder()
+        .title("Importar esquema desde el portapapeles")
+        .subtitle("Acepta YAML o JSON (compatible con esquemas de Make-a-Wiki)")
+        .activatable(true)
+        .build();
+    row_imp.add_suffix(&gtk::Image::from_icon_name("edit-paste-symbolic"));
+    {
+        let cfg = cfg.clone();
+        let guardar = guardar.clone();
+        let poblar = poblar.clone();
+        let dlg = dialog.clone();
+        row_imp.connect_activated(move |_| {
+            let cfg = cfg.clone();
+            let guardar = guardar.clone();
+            let poblar = poblar.clone();
+            let dlg = dlg.clone();
+            glib::spawn_future_local(async move {
+                let Ok(Some(txt)) = dlg.clipboard().read_text_future().await else {
+                    dlg.add_toast(adw::Toast::new("El portapapeles no tiene texto"));
+                    return;
+                };
+                match EsquemaFicha::desde_texto(txt.as_str()) {
+                    Ok(esq) => {
+                        let nombre = esq.nombre.clone();
+                        let nuevo = {
+                            let mut g = cfg.borrow_mut();
+                            if let Some(pos) = g.esquemas.iter().position(|e| {
+                                orbital_vault::fold(&e.id) == orbital_vault::fold(&esq.id)
+                            }) {
+                                g.esquemas[pos] = esq;
+                            } else {
+                                g.esquemas.push(esq);
+                            }
+                            g.clone()
+                        };
+                        guardar(nuevo);
+                        if let Some(cb) = poblar.borrow().as_ref() {
+                            cb();
+                        }
+                        dlg.add_toast(adw::Toast::new(&format!("Esquema «{nombre}» importado")));
+                    }
+                    Err(e) => dlg.add_toast(adw::Toast::new(&format!("Esquema inválido: {e}"))),
+                }
+            });
+        });
+    }
+    let row_reset = adw::ActionRow::builder()
+        .title("Restablecer esquemas predeterminados")
+        .subtitle("Vuelve a Personaje, Lugar, Objeto, Facción y Artículo")
+        .activatable(true)
+        .build();
+    row_reset.add_suffix(&gtk::Image::from_icon_name("view-refresh-symbolic"));
+    {
+        let cfg = cfg.clone();
+        let guardar = guardar.clone();
+        let poblar = poblar.clone();
+        let dlg = dialog.clone();
+        row_reset.connect_activated(move |_| {
+            let nuevo = ConfigFichas::default();
+            *cfg.borrow_mut() = nuevo.clone();
+            guardar(nuevo);
+            if let Some(cb) = poblar.borrow().as_ref() {
+                cb();
+            }
+            dlg.add_toast(adw::Toast::new("Esquemas predeterminados restablecidos"));
+        });
+    }
+    g_imp.add(&row_imp);
+    g_imp.add(&row_reset);
+    page.add(&g_imp);
+
+    page
 }
