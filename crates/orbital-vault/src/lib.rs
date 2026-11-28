@@ -62,6 +62,7 @@ pub mod toc;
 pub mod transclusion;
 pub mod ubicacion;
 pub mod vault;
+pub mod vinetas;
 pub mod write;
 
 pub use aux_files::AuxFile;

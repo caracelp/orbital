@@ -92,6 +92,44 @@ pub fn item_de_linea(linea: &str, numero: i32, base: i32) -> Option<Item> {
     })
 }
 
+/// Mueve el cursor al ítem hermano anterior o siguiente con la misma sangría dentro del mismo
+/// padre (075, estilo Better Bullets). Devuelve `true` si se movió.
+pub fn saltar_hermano(buf: &impl IsA<gtk::TextBuffer>, arriba: bool) -> bool {
+    let Some(actual) = item_en_cursor(buf) else {
+        return false;
+    };
+    let total = buf.line_count();
+    let mut n = actual.linea;
+    loop {
+        if arriba {
+            if n == 0 {
+                return false;
+            }
+            n -= 1;
+        } else {
+            n += 1;
+            if n >= total {
+                return false;
+            }
+        }
+        let txt = texto_de(buf, n);
+        if txt.trim().is_empty() {
+            continue;
+        }
+        let Some(cand) = item_de_linea(&txt, n, inicio_de(buf, n).offset()) else {
+            return false;
+        };
+        if cand.indent < actual.indent {
+            return false;
+        }
+        if cand.indent == actual.indent {
+            let destino = inicio_de(buf, n);
+            buf.place_cursor(&destino);
+            return true;
+        }
+    }
+}
+
 /// El ítem de lista bajo el cursor.
 pub fn item_en_cursor(buf: &impl IsA<gtk::TextBuffer>) -> Option<Item> {
     let cursor = buf.iter_at_mark(&buf.get_insert());
