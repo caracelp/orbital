@@ -1145,6 +1145,14 @@ Complementa los spoilers conservando el texto original intacto en el archivo Mar
 - **Bone** (`` `~(texto)` `` o ```` ```blur-bone ````): barras estilo *wireframe/skeleton*, revelables al pasar el mouse o al hacer clic.
 - En exportación HTML generan `.orbital-blur` (`filter: blur(...)`), `.orbital-brick` y `.orbital-bone`, personalizables con variables CSS (`--orbital-blur-filter`, `--orbital-blur-brick-color`, `--orbital-blur-bone-color`).
 
+## Viñetas jerárquicas y formato inteligente en listas
+
+En vista Lectura (sin alterar el Markdown en disco; configurables en **Preferencias → Editor**):
+
+- **Jerarquía visual**: ítems abuelos (`⇒`), padres (`→`) y hojas (`•`), con escala y negrita sutiles para los niveles padres. Los ítems padres terminados en `:` numeran automáticamente a sus hijos inmediatos (`1.`, `2.`, …).
+- **Reglas contextuales**: `Nota:` / `Note:` (viñeta `*`, prefijo acentuado y resto en cursiva), `Término | Definición`, líneas terminadas en `!` (negrita acentuada ocultando el `!`), `ej. ` / `ex. `, cursiva en `(paréntesis)` y `"comillas"`, y subrayado sutil en años de 4 dígitos.
+- En Código, `Alt+Mayús+Arriba` y `Alt+Mayús+Abajo` saltan al ítem hermano con la misma sangría dentro del mismo padre.
+
 ## Autocompletado inteligente y diccionarios
 
 - En vista Código (Markdown), Orbital sugiere automáticamente al escribir palabras de ≥ 3 letras:

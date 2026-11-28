@@ -96,105 +96,7 @@ impl Reader {
                 buf.insert(end, "\n");
             }
             BlockKind::List { start, items } => {
-                for (n, item) in items.iter().enumerate() {
-                    // Enfocado un ítem de esta lista (028): solo él con lo suyo; de los que lo
-                    // contienen, nada más que la sublista que lleva hasta él.
-                    let foco = s.foco.get();
-                    if let Some(a) = foco {
-                        let linea = item.blocks.first().map(|b| b.line as u32);
-                        let siguiente = items
-                            .get(n + 1)
-                            .and_then(|i| i.blocks.first())
-                            .map(|b| b.line as u32);
-                        match linea {
-                            Some(l) if l == a => {}
-                            Some(l) if l < a && siguiente.is_none_or(|x| x > a) => {
-                                for sub in &item.blocks {
-                                    if matches!(sub.kind, BlockKind::List { .. }) {
-                                        self.block(s, end, sub, depth + 1);
-                                    }
-                                }
-                                continue;
-                            }
-                            _ => continue,
-                        }
-                        s.foco.set(None);
-                    }
-                    let tag = self.indent_tag((depth + 1) * 24);
-                    let mut tags = base.clone();
-                    tags.push(tag.clone());
-                    let item_start = end.offset();
-                    // Un ítem con subítems: la flechita reemplaza a la viñeta (028).
-                    let plegable = item
-                        .blocks
-                        .first()
-                        .map(|b| b.line)
-                        .filter(|l| s.es_plegable(*l));
-                    let indice = s.plegables_lector.borrow().len();
-                    // Plegado, lo de debajo de su primer renglón no se vuelca (046).
-                    let cerrado = plegable.is_some_and(|l| s.plegada(l));
-                    // Un ítem con subítems: la flechita cuelga a la izquierda de la viñeta (028).
-                    if let Some(l) = plegable {
-                        self.glifos(s, end, l as u32, &tags, " ", (depth + 1) * 24, cerrado);
-                    }
-                    let mut desde: Option<gtk::TextMark> = None;
-                    if let Some(task) = item.task {
-                        self.task(s, end, item, task);
-                    } else {
-                        let refs: Vec<&gtk::TextTag> = tags.iter().collect();
-                        match start {
-                            Some(s) => {
-                                buf.insert_with_tags(end, &format!("{}. ", s + n as u64), &refs)
-                            }
-                            None => {
-                                let mut v = tags.clone();
-                                v.extend(table.lookup("vineta"));
-                                buf.insert_with_tags(end, "•", &v.iter().collect::<Vec<_>>());
-                                buf.insert_with_tags(end, "  ", &refs);
-                            }
-                        }
-                    }
-                    for (k, sub) in item.blocks.iter().enumerate() {
-                        if cerrado && k > 0 {
-                            break;
-                        }
-                        match &sub.kind {
-                            // El primer párrafo va en la misma línea que la viñeta.
-                            BlockKind::Paragraph(p) if k == 0 => {
-                                self.inlines(s, end, p, &tags);
-                                buf.insert(end, "\n");
-                            }
-                            // Una sublista lleva una guía vertical bajo la viñeta del ítem.
-                            BlockKind::List { .. } => {
-                                let inicio = buf.create_mark(None, end, true);
-                                self.block(s, end, sub, depth + 1);
-                                s.capas.borrow_mut().push(super::capas::Capa::Guia {
-                                    inicio,
-                                    fin: buf.create_mark(None, end, true),
-                                    profundidad: depth + 1,
-                                });
-                            }
-                            _ => self.block(s, end, sub, depth + 1),
-                        }
-                        if k == 0 && plegable.is_some() {
-                            desde = Some(buf.create_mark(None, end, true));
-                        }
-                    }
-                    if item.blocks.is_empty() {
-                        buf.insert(end, "\n");
-                    }
-                    if let Some(d) = desde {
-                        s.cerrar_item(indice, d, buf.create_mark(None, end, true));
-                    }
-                    // La sangría cubre también la casilla anclada al principio de la línea.
-                    let first = buf.iter_at_offset(item_start);
-                    let mut line_end = first;
-                    if !line_end.ends_line() {
-                        line_end.forward_to_line_end();
-                    }
-                    buf.apply_tag(&tag, &first, &line_end);
-                    s.foco.set(foco);
-                }
+                self.render_lista(s, end, *start, items, depth, &base, false);
             }
             BlockKind::Quote(body) => {
                 for sub in body {
@@ -1535,6 +1437,284 @@ impl Reader {
                 Inline::SoftBreak | Inline::HardBreak => {
                     let refs: Vec<&gtk::TextTag> = tags.iter().collect();
                     buf.insert_with_tags(end, "\n", &refs);
+                }
+            }
+        }
+    }
+
+    /// Renderiza una lista en Lectura, aplicando viñetas jerárquicas (`⇒`/`→`/`•`), numeración
+    /// automática de hijos bajo padres terminados en `:`, y reglas contextuales (075).
+    #[allow(clippy::too_many_arguments)]
+    fn render_lista(
+        &self,
+        s: &RenderState,
+        end: &mut gtk::TextIter,
+        start: Option<u64>,
+        items: &[ListItem],
+        depth: i32,
+        base: &[gtk::TextTag],
+        forzar_numerada: bool,
+    ) {
+        use orbital_vault::vinetas::{
+            ReglaLinea, analizar_regla_linea, padre_numera_hijos, profundidad_sublista,
+            simbolo_jerarquico,
+        };
+        let buf = &s.buffer;
+        let table = buf.tag_table();
+        let usar_jerarquia = super::vinetas_jerarquicas();
+        let usar_formato = super::formato_vinetas();
+        let inicio_efectivo = start.or_else(|| forzar_numerada.then_some(1));
+
+        for (n, item) in items.iter().enumerate() {
+            let foco = s.foco.get();
+            if let Some(a) = foco {
+                let linea = item.blocks.first().map(|b| b.line as u32);
+                let siguiente = items
+                    .get(n + 1)
+                    .and_then(|i| i.blocks.first())
+                    .map(|b| b.line as u32);
+                match linea {
+                    Some(l) if l == a => {}
+                    Some(l) if l < a && siguiente.is_none_or(|x| x > a) => {
+                        for sub in &item.blocks {
+                            if matches!(sub.kind, BlockKind::List { .. }) {
+                                self.block(s, end, sub, depth + 1);
+                            }
+                        }
+                        continue;
+                    }
+                    _ => continue,
+                }
+                s.foco.set(None);
+            }
+            let tag = self.indent_tag((depth + 1) * 24);
+            let mut tags = base.to_vec();
+            tags.push(tag.clone());
+            let item_start = end.offset();
+
+            let prof = if usar_jerarquia {
+                profundidad_sublista(item)
+            } else {
+                0
+            };
+            let primer_texto = item.blocks.first().and_then(|b| match &b.kind {
+                BlockKind::Paragraph(inls) => Some(plain_text(inls)),
+                _ => None,
+            });
+            let solo_texto_plano = item.blocks.first().is_some_and(|b| match &b.kind {
+                BlockKind::Paragraph(inls) => inls.iter().all(|i| matches!(i, Inline::Text(_))),
+                _ => false,
+            });
+            let regla = if usar_formato && solo_texto_plano {
+                primer_texto
+                    .as_deref()
+                    .map(analizar_regla_linea)
+                    .unwrap_or(ReglaLinea::Normal)
+            } else {
+                ReglaLinea::Normal
+            };
+            let numera_hijos =
+                usar_jerarquia && primer_texto.as_deref().is_some_and(padre_numera_hijos);
+
+            // Escala/negrita suave para abuelos y padres (075).
+            let mut tags_linea = tags.clone();
+            if usar_jerarquia && prof >= 2 {
+                let t = table.lookup("bb-abuelo").unwrap_or_else(|| {
+                    let tag = gtk::TextTag::builder()
+                        .name("bb-abuelo")
+                        .weight(700)
+                        .scale(1.08)
+                        .build();
+                    table.add(&tag);
+                    tag
+                });
+                tags_linea.push(t);
+            } else if usar_jerarquia && prof == 1 {
+                let t = table.lookup("bb-padre").unwrap_or_else(|| {
+                    let tag = gtk::TextTag::builder()
+                        .name("bb-padre")
+                        .weight(600)
+                        .scale(1.03)
+                        .build();
+                    table.add(&tag);
+                    tag
+                });
+                tags_linea.push(t);
+            }
+
+            let plegable = item
+                .blocks
+                .first()
+                .map(|b| b.line)
+                .filter(|l| s.es_plegable(*l));
+            let indice = s.plegables_lector.borrow().len();
+            let cerrado = plegable.is_some_and(|l| s.plegada(l));
+            if let Some(l) = plegable {
+                self.glifos(s, end, l as u32, &tags, " ", (depth + 1) * 24, cerrado);
+            }
+            let mut desde: Option<gtk::TextMark> = None;
+            if let Some(task) = item.task {
+                self.task(s, end, item, task);
+            } else {
+                let refs: Vec<&gtk::TextTag> = tags.iter().collect();
+                match inicio_efectivo {
+                    Some(st) => {
+                        buf.insert_with_tags(end, &format!("{}. ", st + n as u64), &refs);
+                    }
+                    None => {
+                        let simbolo = if matches!(regla, ReglaLinea::Nota { .. }) {
+                            "*"
+                        } else if usar_jerarquia {
+                            simbolo_jerarquico(prof)
+                        } else {
+                            "•"
+                        };
+                        let mut v = tags.clone();
+                        v.extend(table.lookup("vineta"));
+                        buf.insert_with_tags(end, simbolo, &v.iter().collect::<Vec<_>>());
+                        buf.insert_with_tags(end, "  ", &refs);
+                    }
+                }
+            }
+            for (k, sub) in item.blocks.iter().enumerate() {
+                if cerrado && k > 0 {
+                    break;
+                }
+                match &sub.kind {
+                    BlockKind::Paragraph(p) if k == 0 => {
+                        if usar_formato && solo_texto_plano {
+                            self.insertar_parrafo_vineta(
+                                s,
+                                end,
+                                primer_texto.as_deref().unwrap_or(""),
+                                &regla,
+                                &tags_linea,
+                            );
+                        } else {
+                            self.inlines(s, end, p, &tags_linea);
+                        }
+                        buf.insert(end, "\n");
+                    }
+                    BlockKind::List {
+                        start: sub_start,
+                        items: sub_items,
+                    } => {
+                        let inicio = buf.create_mark(None, end, true);
+                        self.render_lista(
+                            s,
+                            end,
+                            *sub_start,
+                            sub_items,
+                            depth + 1,
+                            base,
+                            numera_hijos && sub_start.is_none(),
+                        );
+                        s.capas.borrow_mut().push(super::capas::Capa::Guia {
+                            inicio,
+                            fin: buf.create_mark(None, end, true),
+                            profundidad: depth + 1,
+                        });
+                    }
+                    _ => self.block(s, end, sub, depth + 1),
+                }
+                if k == 0 && plegable.is_some() {
+                    desde = Some(buf.create_mark(None, end, true));
+                }
+            }
+            if item.blocks.is_empty() {
+                buf.insert(end, "\n");
+            }
+            if let Some(d) = desde {
+                s.cerrar_item(indice, d, buf.create_mark(None, end, true));
+            }
+            let first = buf.iter_at_offset(item_start);
+            let mut line_end = first;
+            if !line_end.ends_line() {
+                line_end.forward_to_line_end();
+            }
+            buf.apply_tag(&tag, &first, &line_end);
+            s.foco.set(foco);
+        }
+    }
+
+    fn insertar_parrafo_vineta(
+        &self,
+        s: &RenderState,
+        end: &mut gtk::TextIter,
+        texto: &str,
+        regla: &orbital_vault::vinetas::ReglaLinea,
+        tags: &[gtk::TextTag],
+    ) {
+        use orbital_vault::vinetas::{EstiloSegmento, ReglaLinea, segmentar_micro_reglas};
+        let buf = &s.buffer;
+        let table = buf.tag_table();
+        let acento_bold = || {
+            table.lookup("bb-acento").unwrap_or_else(|| {
+                let t = gtk::TextTag::builder()
+                    .name("bb-acento")
+                    .weight(700)
+                    .foreground(crate::style::ACCENT_TEXT.hex())
+                    .build();
+                table.add(&t);
+                t
+            })
+        };
+        let subrayado = || {
+            table.lookup("bb-anio").unwrap_or_else(|| {
+                let t = gtk::TextTag::builder()
+                    .name("bb-anio")
+                    .underline(pango::Underline::Single)
+                    .build();
+                table.add(&t);
+                t
+            })
+        };
+        let mut t_acento = tags.to_vec();
+        t_acento.push(acento_bold());
+        let mut t_emph = tags.to_vec();
+        t_emph.extend(table.lookup("emph"));
+        let mut t_dim = tags.to_vec();
+        t_dim.extend(table.lookup("dim"));
+
+        match regla {
+            ReglaLinea::Nota { prefijo, resto } => {
+                buf.insert_with_tags(end, prefijo, &t_acento.iter().collect::<Vec<_>>());
+                if !resto.is_empty() {
+                    buf.insert_with_tags(end, " ", &tags.iter().collect::<Vec<_>>());
+                    buf.insert_with_tags(end, resto, &t_emph.iter().collect::<Vec<_>>());
+                }
+            }
+            ReglaLinea::Definicion {
+                termino,
+                definicion,
+            } => {
+                buf.insert_with_tags(end, termino, &t_acento.iter().collect::<Vec<_>>());
+                buf.insert_with_tags(end, " | ", &t_dim.iter().collect::<Vec<_>>());
+                buf.insert_with_tags(end, definicion, &t_emph.iter().collect::<Vec<_>>());
+            }
+            ReglaLinea::Importante { texto: sin_excl } => {
+                buf.insert_with_tags(end, sin_excl, &t_acento.iter().collect::<Vec<_>>());
+            }
+            ReglaLinea::Ejemplo { prefijo, resto } => {
+                buf.insert_with_tags(end, prefijo, &t_dim.iter().collect::<Vec<_>>());
+                buf.insert_with_tags(end, " ", &tags.iter().collect::<Vec<_>>());
+                buf.insert_with_tags(end, resto, &t_emph.iter().collect::<Vec<_>>());
+            }
+            ReglaLinea::Normal => {
+                for (est, tramo) in segmentar_micro_reglas(texto) {
+                    match est {
+                        EstiloSegmento::Normal => {
+                            buf.insert_with_tags(end, &tramo, &tags.iter().collect::<Vec<_>>());
+                        }
+                        EstiloSegmento::Cursiva => {
+                            buf.insert_with_tags(end, &tramo, &t_emph.iter().collect::<Vec<_>>());
+                        }
+                        EstiloSegmento::Subrayado => {
+                            let mut ts = tags.to_vec();
+                            ts.push(subrayado());
+                            buf.insert_with_tags(end, &tramo, &ts.iter().collect::<Vec<_>>());
+                        }
+                    }
                 }
             }
         }

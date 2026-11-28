@@ -257,24 +257,27 @@ fn editor_group(persist: bool, on_lectura: std::rc::Rc<dyn Fn()>) -> adw::Prefer
         ]))
         .selected(crate::editor::arrastrar::estilo().indice())
         .build();
-    handle_style.connect_selected_notify(move |row| {
-        let e = crate::editor::arrastrar::EstiloManija::desde_indice(row.selected());
-        if e == crate::editor::arrastrar::estilo() {
-            return;
-        }
-        crate::editor::arrastrar::set_estilo(e);
-        on_lectura();
-        if persist {
-            glib::spawn_future_local(async move {
-                let _ = gio::spawn_blocking(move || {
-                    let mut s = crate::state::AppState::load();
-                    s.block_handle_style = e.clave().to_owned();
-                    s.save()
-                })
-                .await;
-            });
-        }
-    });
+    {
+        let on_l = on_lectura.clone();
+        handle_style.connect_selected_notify(move |row| {
+            let e = crate::editor::arrastrar::EstiloManija::desde_indice(row.selected());
+            if e == crate::editor::arrastrar::estilo() {
+                return;
+            }
+            crate::editor::arrastrar::set_estilo(e);
+            on_l();
+            if persist {
+                glib::spawn_future_local(async move {
+                    let _ = gio::spawn_blocking(move || {
+                        let mut s = crate::state::AppState::load();
+                        s.block_handle_style = e.clave().to_owned();
+                        s.save()
+                    })
+                    .await;
+                });
+            }
+        });
+    }
     group.add(&handle_style);
     let blur_hover = adw::SwitchRow::builder()
         .title("Revelar texto ofuscado al pasar el mouse")
@@ -299,6 +302,59 @@ fn editor_group(persist: bool, on_lectura: std::rc::Rc<dyn Fn()>) -> adw::Prefer
         }
     });
     group.add(&blur_hover);
+    let bb_hier = adw::SwitchRow::builder()
+        .title("Viñetas jerárquicas en Lectura")
+        .subtitle("Usa ⇒ / → / • según profundidad y numera hijos de ítems terminados en «:»")
+        .active(crate::editor::reader::vinetas_jerarquicas())
+        .build();
+    {
+        let on_l = on_lectura.clone();
+        bb_hier.connect_active_notify(move |row| {
+            let on = row.is_active();
+            if on == crate::editor::reader::vinetas_jerarquicas() {
+                return;
+            }
+            crate::editor::reader::set_vinetas_jerarquicas(on);
+            on_l();
+            if persist {
+                glib::spawn_future_local(async move {
+                    let _ = gio::spawn_blocking(move || {
+                        let mut s = crate::state::AppState::load();
+                        s.disable_better_bullets = !on;
+                        s.save()
+                    })
+                    .await;
+                });
+            }
+        });
+    }
+    group.add(&bb_hier);
+    let bb_fmt = adw::SwitchRow::builder()
+        .title("Formato contextual en listas")
+        .subtitle(
+            "Destaca Nota:, Término | Definición, líneas con !, ej., paréntesis, comillas y años",
+        )
+        .active(crate::editor::reader::formato_vinetas())
+        .build();
+    bb_fmt.connect_active_notify(move |row| {
+        let on = row.is_active();
+        if on == crate::editor::reader::formato_vinetas() {
+            return;
+        }
+        crate::editor::reader::set_formato_vinetas(on);
+        on_lectura();
+        if persist {
+            glib::spawn_future_local(async move {
+                let _ = gio::spawn_blocking(move || {
+                    let mut s = crate::state::AppState::load();
+                    s.disable_bullet_formatting = !on;
+                    s.save()
+                })
+                .await;
+            });
+        }
+    });
+    group.add(&bb_fmt);
     group
 }
 

@@ -301,6 +301,12 @@ impl Window {
                 w.0.code_editor
                     .ofuscar_seleccion(orbital_vault::spoilers::ModoOfuscado::Bone);
             }),
+            simple("hermano-anterior", |w| {
+                w.0.code_editor.saltar_hermano_lista(true);
+            }),
+            simple("hermano-siguiente", |w| {
+                w.0.code_editor.saltar_hermano_lista(false);
+            }),
             gio::ActionEntry::builder("alternar-carpeta-plantillas-de")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate({
@@ -389,6 +395,8 @@ impl Window {
         app.set_accels_for_action("win.siguiente-hueco-plantilla", &["<Alt>j"]);
         app.set_accels_for_action("win.alternar-spoilers", &["<Control><Alt>s"]);
         app.set_accels_for_action("win.editar-ficha", &["<Control><Alt>f"]);
+        app.set_accels_for_action("win.hermano-anterior", &["<Alt><Shift>Up"]);
+        app.set_accels_for_action("win.hermano-siguiente", &["<Alt><Shift>Down"]);
     }
 
     pub(super) fn show_shortcuts(&self) {
@@ -662,6 +670,18 @@ impl Window {
             None,
             true,
         ),
+        (
+            "Saltar al ítem hermano anterior",
+            "hermano-anterior",
+            Some("Alt+Mayús+Arriba"),
+            true,
+        ),
+        (
+            "Saltar al ítem hermano siguiente",
+            "hermano-siguiente",
+            Some("Alt+Mayús+Abajo"),
+            true,
+        ),
         ("Archivar la nota", "archive", Some("Ctrl+Mayús+A"), true),
         (
             "Pegar imagen como adjunto",
@@ -865,9 +885,7 @@ impl Window {
                 move || {
                     this.recargar_config_fichas();
                     this.0.code_editor.refrescar_manijas();
-                    if this.0.code_editor.has_generated() {
-                        this.0.code_editor.render_now();
-                    }
+                    this.0.code_editor.render_now();
                 }
             },
             move |r| {

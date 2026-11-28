@@ -1090,6 +1090,19 @@ impl Editor {
         self.0.reader.alternar_spoilers()
     }
 
+    /// Salta al ítem hermano anterior o siguiente con la misma sangría en Código (075).
+    pub fn saltar_hermano_lista(&self, arriba: bool) -> bool {
+        if self.0.format.get() != Format::Md {
+            return false;
+        }
+        let ok = outliner::saltar_hermano(&self.0.buffer, arriba);
+        if ok {
+            let mut it = self.0.buffer.iter_at_mark(&self.0.buffer.get_insert());
+            self.0.view.scroll_to_iter(&mut it, 0.15, false, 0.0, 0.0);
+        }
+        ok
+    }
+
     /// Envuelve la selección actual con ofuscación Blur, Brick o Bone (074).
     /// Si es multilínea usa bloque cercado; si es una línea usa sintaxis en línea.
     pub fn ofuscar_seleccion(&self, modo: orbital_vault::spoilers::ModoOfuscado) {

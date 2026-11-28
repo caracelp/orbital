@@ -51,6 +51,10 @@ pub struct AppState {
     pub block_handle_style: String,
     /// Desactiva revelar texto ofuscado (`~{...}` / `~(...)`) al pasar el mouse (074).
     pub disable_blur_hover: bool,
+    /// Desactiva viñetas jerárquicas (`⇒`/`→`/`•` y numeración bajo `:`) en Lectura (075).
+    pub disable_better_bullets: bool,
+    /// Desactiva formato contextual en listas (`Nota:`, `Término | Def`, `!`, años) (075).
+    pub disable_bullet_formatting: bool,
     /// Valores por defecto de la tabla de contenidos (035): los toma un ` ```toc ` que no
     /// escribe esa opción.
     pub toc: orbital_vault::toc::TocDefaults,
@@ -160,6 +164,18 @@ impl AppState {
             PropValue::Text(s) => s == "false",
             _ => false,
         });
+        let disable_better_bullets =
+            find(&entries, "better_bullets").is_some_and(|e| match &e.value {
+                PropValue::Bool(b) => !*b,
+                PropValue::Text(s) => s == "false",
+                _ => false,
+            });
+        let disable_bullet_formatting =
+            find(&entries, "bullet_formatting").is_some_and(|e| match &e.value {
+                PropValue::Bool(b) => !*b,
+                PropValue::Text(s) => s == "false",
+                _ => false,
+            });
         let toc = toc_from(&entries);
         let indice = indice_from(&entries);
         let text_colors = match find(&entries, "text_colors").map(|e| &e.value) {
@@ -191,6 +207,8 @@ impl AppState {
             block_handle_visibility,
             block_handle_style,
             disable_blur_hover,
+            disable_better_bullets,
+            disable_bullet_formatting,
             toc,
             indice,
             text_colors,
@@ -305,6 +323,12 @@ impl AppState {
         }
         if self.disable_blur_hover {
             entries.push(("blur_hover", PropValue::Bool(false)));
+        }
+        if self.disable_better_bullets {
+            entries.push(("better_bullets", PropValue::Bool(false)));
+        }
+        if self.disable_bullet_formatting {
+            entries.push(("bullet_formatting", PropValue::Bool(false)));
         }
         toc_entries(&self.toc, &mut entries);
         indice_entries(&self.indice, &mut entries);

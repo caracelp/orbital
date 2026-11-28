@@ -29,6 +29,9 @@ const SLICE: Duration = Duration::from_millis(8);
 
 static REVELAR_OFUSCADO_HOVER: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(true);
+static VINETAS_JERARQUICAS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+static FORMATO_VINETAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Si pasar el mouse revela tramos y bloques Blur/Bone en Lectura (074; Brick nunca se revela).
 pub fn revelar_ofuscado_hover() -> bool {
@@ -38,6 +41,26 @@ pub fn revelar_ofuscado_hover() -> bool {
 /// Activa o desactiva el revelado al pasar el mouse de Blur y Bone (074).
 pub fn set_revelar_ofuscado_hover(on: bool) {
     REVELAR_OFUSCADO_HOVER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Si las listas usan viñetas jerárquicas (`⇒`/`→`/`•`) y numeración bajo padres con `:` (075).
+pub fn vinetas_jerarquicas() -> bool {
+    VINETAS_JERARQUICAS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Activa o desactiva las viñetas jerárquicas en Lectura (075).
+pub fn set_vinetas_jerarquicas(on: bool) {
+    VINETAS_JERARQUICAS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Si las listas aplican reglas contextuales (`Nota:`, `Término | Def`, `!`, años) (075).
+pub fn formato_vinetas() -> bool {
+    FORMATO_VINETAS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Activa o desactiva el formato contextual de listas en Lectura (075).
+pub fn set_formato_vinetas(on: bool) {
+    FORMATO_VINETAS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 /// Ancho máximo de la columna de texto.
 const COLUMN: i32 = 760;
