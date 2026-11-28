@@ -164,6 +164,57 @@ fn editor_group(persist: bool) -> adw::PreferencesGroup {
         }
     });
     group.add(&smart);
+    let url_paste = adw::SwitchRow::builder()
+        .title("Pegar URL en selección (Ctrl+V)")
+        .subtitle("Al pegar un enlace sobre texto seleccionado arma [texto](url) o [[nota|texto]]")
+        .active(crate::editor::pegar_url::activo())
+        .build();
+    url_paste.connect_active_notify(move |row| {
+        let on = row.is_active();
+        if on == crate::editor::pegar_url::activo() {
+            return;
+        }
+        crate::editor::pegar_url::set_activo(on);
+        if persist {
+            glib::spawn_future_local(async move {
+                let _ = gio::spawn_blocking(move || {
+                    let mut s = crate::state::AppState::load();
+                    s.disable_url_into_selection = !on;
+                    s.save()
+                })
+                .await;
+            });
+        }
+    });
+    group.add(&url_paste);
+    let url_empty = adw::ComboRow::builder()
+        .title("Al pegar URL sin texto seleccionado")
+        .model(&gtk::StringList::new(&[
+            "Pegado normal",
+            "Auto-seleccionar palabra bajo el cursor",
+            "Insertar [](url) con el cursor adentro",
+            "Insertar <url>",
+        ]))
+        .selected(crate::editor::pegar_url::modo_sin_seleccion().indice())
+        .build();
+    url_empty.connect_selected_notify(move |row| {
+        let modo = crate::editor::pegar_url::ModoSinSeleccion::desde_indice(row.selected());
+        if modo == crate::editor::pegar_url::modo_sin_seleccion() {
+            return;
+        }
+        crate::editor::pegar_url::set_modo_sin_seleccion(modo);
+        if persist {
+            glib::spawn_future_local(async move {
+                let _ = gio::spawn_blocking(move || {
+                    let mut s = crate::state::AppState::load();
+                    s.url_paste_empty_mode = modo.clave().to_owned();
+                    s.save()
+                })
+                .await;
+            });
+        }
+    });
+    group.add(&url_empty);
     group
 }
 

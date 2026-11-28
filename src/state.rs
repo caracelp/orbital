@@ -41,6 +41,10 @@ pub struct AppState {
     pub hide_line_numbers: bool,
     /// Autocompletado inteligente de palabras/diccionarios/frontmatter apagado (069; por defecto activo).
     pub disable_smart_completion: bool,
+    /// Pegado inteligente de URL en selección apagado (072; por defecto activo).
+    pub disable_url_into_selection: bool,
+    /// Comportamiento al pegar URL sin selección (072): `nada`, `auto`, `vacio`, `angulos`.
+    pub url_paste_empty_mode: String,
     /// Valores por defecto de la tabla de contenidos (035): los toma un ` ```toc ` que no
     /// escribe esa opción.
     pub toc: orbital_vault::toc::TocDefaults,
@@ -127,6 +131,16 @@ impl AppState {
                 PropValue::Text(s) => s == "false",
                 _ => false,
             });
+        let disable_url_into_selection =
+            find(&entries, "url_into_selection").is_some_and(|e| match &e.value {
+                PropValue::Bool(b) => !*b,
+                PropValue::Text(s) => s == "false",
+                _ => false,
+            });
+        let url_paste_empty_mode = find(&entries, "url_paste_empty_mode")
+            .and_then(|e| e.value.as_text())
+            .map(str::to_owned)
+            .unwrap_or_default();
         let toc = toc_from(&entries);
         let indice = indice_from(&entries);
         let text_colors = match find(&entries, "text_colors").map(|e| &e.value) {
@@ -153,6 +167,8 @@ impl AppState {
             window_height,
             hide_line_numbers,
             disable_smart_completion,
+            disable_url_into_selection,
+            url_paste_empty_mode,
             toc,
             indice,
             text_colors,
@@ -243,6 +259,15 @@ impl AppState {
         }
         if self.disable_smart_completion {
             entries.push(("smart_completion", PropValue::Bool(false)));
+        }
+        if self.disable_url_into_selection {
+            entries.push(("url_into_selection", PropValue::Bool(false)));
+        }
+        if !self.url_paste_empty_mode.is_empty() && self.url_paste_empty_mode != "nada" {
+            entries.push((
+                "url_paste_empty_mode",
+                PropValue::Text(self.url_paste_empty_mode.clone()),
+            ));
         }
         toc_entries(&self.toc, &mut entries);
         indice_entries(&self.indice, &mut entries);

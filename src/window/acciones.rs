@@ -271,6 +271,9 @@ impl Window {
             simple("aplicar-esquema-ficha", Window::aplicar_esquema_a_nota),
             simple("cambiar-imagen-ficha", Window::cambiar_imagen_ficha),
             simple("quitar-ficha", Window::quitar_ficha_actual),
+            simple("pegar-url-en-seleccion", |w| {
+                w.0.code_editor.pegar_url_en_seleccion();
+            }),
             gio::ActionEntry::builder("alternar-carpeta-plantillas-de")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate({
@@ -603,6 +606,12 @@ impl Window {
             true,
         ),
         ("Quitar ficha wiki de esta nota", "quitar-ficha", None, true),
+        (
+            "Pegar URL o texto como enlace",
+            "pegar-url-en-seleccion",
+            None,
+            true,
+        ),
         ("Archivar la nota", "archive", Some("Ctrl+Mayús+A"), true),
         (
             "Pegar imagen como adjunto",
