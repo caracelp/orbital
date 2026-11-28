@@ -105,6 +105,41 @@ impl Window {
                 w.0.right_split.set_show_sidebar(true);
                 w.0.panel.mostrar_galeria();
             }),
+            simple("panel-poesia", |w| {
+                w.0.right_split.set_show_sidebar(true);
+                w.0.panel.mostrar_poesia();
+                w.refresh_panel_poesia();
+            }),
+            simple("insertar-poema", |w| {
+                w.0.code_editor
+                    .insertar_bloque_lirico(orbital_poesia::ModoLirico::Poema);
+                w.refresh_panel_poesia();
+            }),
+            simple("insertar-letra", |w| {
+                w.0.code_editor
+                    .insertar_bloque_lirico(orbital_poesia::ModoLirico::Letra);
+                w.refresh_panel_poesia();
+            }),
+            simple("alternar-resaltado-rimas", |w| {
+                let on = !crate::editor::poesia::resaltado_activo();
+                crate::editor::poesia::set_resaltado_activo(on);
+                w.0.code_editor.refrescar_poesia();
+                if w.0.persist.get() {
+                    glib::spawn_future_local(async move {
+                        let _ = gio::spawn_blocking(move || {
+                            let mut s = AppState::load();
+                            s.disable_lyric_highlight = !on;
+                            s.save()
+                        })
+                        .await;
+                    });
+                }
+                w.toast(if on {
+                    "Resaltado de rimas activado en Código"
+                } else {
+                    "Resaltado de rimas desactivado en Código"
+                });
+            }),
             simple("toggle-left", |w| {
                 let s = &w.0.split;
                 s.set_show_sidebar(!s.shows_sidebar());
@@ -438,6 +473,7 @@ impl Window {
         app.set_accels_for_action("win.toggle-left", &["<Control>bracketleft"]);
         app.set_accels_for_action("win.toggle-right", &["<Control>bracketright"]);
         app.set_accels_for_action("win.galeria-lateral", &["<Control><Alt>g"]);
+        app.set_accels_for_action("win.panel-poesia", &["<Control><Alt>l"]);
         app.set_accels_for_action("win.journal", &["<Control><Alt>d"]);
         app.set_accels_for_action("win.archive", &["<Control><Shift>a"]);
         app.set_accels_for_action("win.paste-image", &["<Control><Shift>v"]);
@@ -521,6 +557,10 @@ impl Window {
         section.add(adw::ShortcutsItem::new(
             "Galería de la nota en la barra derecha",
             "<Control><Alt>g",
+        ));
+        section.add(adw::ShortcutsItem::new(
+            "Poesía y Rap en la barra derecha",
+            "<Control><Alt>l",
         ));
         section.add(adw::ShortcutsItem::new("Diario de hoy", "<Control><Alt>d"));
         section.add(adw::ShortcutsItem::new(
@@ -880,6 +920,30 @@ impl Window {
             "Galería de la nota",
             "galeria-lateral",
             Some("Ctrl+Alt+G"),
+            false,
+        ),
+        (
+            "Poesía y Rap (panel y buscador de rimas)",
+            "panel-poesia",
+            Some("Ctrl+Alt+L"),
+            false,
+        ),
+        (
+            "Insertar bloque de poema (```poema)",
+            "insertar-poema",
+            None,
+            true,
+        ),
+        (
+            "Insertar bloque de letra / rap (```letra)",
+            "insertar-letra",
+            None,
+            true,
+        ),
+        (
+            "Alternar resaltado de rimas en Código",
+            "alternar-resaltado-rimas",
+            None,
             false,
         ),
         ("Crear carpeta", "new-folder", None, false),

@@ -1,0 +1,8 @@
+[package]
+name = "orbital-poesia"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Motor offline de métrica española, rimas multisilábicas para rap, estructuras poéticas, recursos literarios y buscador de rimas para Orbital (020a), sin GTK."
+
+[dependencies]

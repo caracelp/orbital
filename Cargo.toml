@@ -1,7 +1,7 @@
 [workspace]
-members = ["crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia"]
+members = ["crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia", "crates/orbital-poesia"]
 # `cargo test`, `cargo clippy` y `cargo build` sin `-p` cubren la app y el núcleo.
-default-members = [".", "crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia"]
+default-members = [".", "crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia", "crates/orbital-poesia"]
 resolver = "3"
 
 [package]
@@ -20,6 +20,7 @@ orbital-drive = { version = "0.1.0", path = "crates/orbital-drive" }
 orbital-formulas = { version = "0.1.0", path = "crates/orbital-formulas" }
 orbital-graficos = { version = "0.1.0", path = "crates/orbital-graficos" }
 orbital-ortografia = { version = "0.1.0", path = "crates/orbital-ortografia" }
+orbital-poesia = { version = "0.1.0", path = "crates/orbital-poesia" }
 orbital-vault = { version = "0.1.0", path = "crates/orbital-vault" }
 sourceview5 = "0.11.2"
 webkit6 = "0.6.1"

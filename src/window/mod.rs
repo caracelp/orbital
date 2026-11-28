@@ -315,6 +315,9 @@ impl Window {
         editor::ortografia::set_sintaxis_activa(!state.disable_syntax_check);
         editor::ortografia::set_lectura_activa(state.spellcheck_in_reader);
         editor::ortografia::set_idiomas_configurados(state.spellcheck_languages.clone());
+        // Poesía y rap (020a): solo preferencias atómicas en memoria (0 ms al arranque).
+        editor::poesia::set_resaltado_activo(!state.disable_lyric_highlight);
+        editor::poesia::set_seseo_activo(!state.disable_lyric_seseo);
         // Valores por defecto de la tabla de contenidos (035).
         editor::reader::set_toc_defaults(state.toc.clone());
         // Y los del índice por etiqueta (036).

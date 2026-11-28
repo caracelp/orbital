@@ -31,6 +31,11 @@ impl Window {
             self.refresh_galeria_lateral();
             return;
         }
+        // Poesía y Rap (020a): analiza los bloques ```poema / ```letra de la nota abierta.
+        if i.panel.modo() == "lirica" {
+            self.refresh_panel_poesia();
+            return;
+        }
         let Some(entry) = i.current_entry.borrow().clone() else {
             i.panel.set_nota(None);
             i.panel
@@ -141,6 +146,90 @@ impl Window {
     /// Cierra la Brújula y vuelve a la nota abierta.
     pub fn cerrar_brujula(&self) {
         self.0.pestanas.cerrar(crate::pestanas::BRUJULA);
+    }
+
+    /// Conecta el panel lateral «Poesía y Rap» (020a) recién cuando se abre por primera vez.
+    pub(super) fn setup_panel_poesia(&self) {
+        let weak = Rc::downgrade(&self.0);
+        self.0.panel.connect_poesia(move |p| {
+            let Some(i) = weak.upgrade() else { return };
+            let w = Window(i);
+
+            let weak_ir = Rc::downgrade(&w.0);
+            p.connect_ir_linea(move |linea| {
+                if let Some(inner) = weak_ir.upgrade() {
+                    if inner.code_editor.current_view() == crate::editor::View::Lectura {
+                        inner.code_editor.set_view(crate::editor::View::Codigo);
+                    }
+                    inner.code_editor.reveal_line(linea);
+                    inner.code_editor.grab_focus();
+                }
+            });
+
+            let weak_ins = Rc::downgrade(&w.0);
+            p.connect_insertar(move |modo| {
+                if let Some(inner) = weak_ins.upgrade() {
+                    let win = Window(inner);
+                    win.0.code_editor.insertar_bloque_lirico(modo);
+                    win.refresh_panel_poesia();
+                }
+            });
+
+            let weak_cfg = Rc::downgrade(&w.0);
+            p.connect_cambiar_config(move || {
+                if let Some(inner) = weak_cfg.upgrade() {
+                    inner.code_editor.refrescar_poesia();
+                    inner.code_editor.render_now();
+                }
+            });
+
+            let weak_cp = Rc::downgrade(&w.0);
+            p.connect_copiar(move |rima| {
+                if let Some(inner) = weak_cp.upgrade() {
+                    inner.window.clipboard().set_text(rima);
+                    Window(inner).toast(&format!("Rima copiada: «{rima}»"));
+                }
+            });
+
+            // Al editar la nota, actualizar el panel con una pausa solo si está a la vista.
+            let pendiente = Rc::new(Cell::new(0u64));
+            let weak_ed = Rc::downgrade(&w.0);
+            let pw = p.widget().downgrade();
+            w.0.code_editor.buffer().connect_changed(move |_| {
+                if !pw.upgrade().is_some_and(|w| w.is_mapped()) {
+                    return;
+                }
+                let n = pendiente.get() + 1;
+                pendiente.set(n);
+                let pendiente = pendiente.clone();
+                let weak_ed = weak_ed.clone();
+                glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+                    if pendiente.get() == n
+                        && let Some(inner) = weak_ed.upgrade()
+                    {
+                        Window(inner).refresh_panel_poesia();
+                    }
+                });
+            });
+        });
+    }
+
+    /// Refresca el panel «Poesía y Rap» (020a) con el contenido actual de la nota abierta.
+    pub(super) fn refresh_panel_poesia(&self) {
+        let i = &self.0;
+        let Some(p) = i.panel.poesia() else { return };
+        if !i.right_split.shows_sidebar() || i.panel.modo() != "lirica" {
+            return;
+        }
+        // Alimentar vocabulario desde las notas abiertas de la bóveda si hay índice.
+        if let Some(idx_arc) = i.search_index.borrow().as_ref()
+            && let Ok(idx) = idx_arc.read()
+        {
+            p.set_vocabulario(idx.vocabulario_boveda(600));
+        }
+        let texto = i.code_editor.text();
+        let linea = i.code_editor.linea_cursor_actual();
+        p.actualizar(&texto, linea);
     }
 
     /// Calcula en segundo plano el vecindario N/S/O/E de la nota abierta (o de `centro_override`).

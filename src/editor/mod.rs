@@ -60,6 +60,10 @@ mod ortografia_tests;
 pub mod outliner;
 pub mod pegar_url;
 mod plegado;
+pub mod poesia;
+#[cfg(test)]
+#[path = "poesia_tests.rs"]
+mod poesia_tests;
 pub(crate) mod posicion;
 pub mod props;
 pub mod reader;
@@ -313,6 +317,8 @@ struct Inner {
     ortografia_terminos_boveda: RefCell<std::collections::HashSet<String>>,
     ortografia_popover: RefCell<Option<gtk::Popover>>,
     on_ortografia: RefCell<Option<ortografia::OrtografiaFn>>,
+    /// Resaltado de rimas en vivo dentro de ` ```poema ` / ` ```letra ` (020a).
+    poesia_gen: Cell<u64>,
 }
 
 /// El editor de la nota abierta.
@@ -554,6 +560,7 @@ impl Editor {
                 ortografia_terminos_boveda: RefCell::new(std::collections::HashSet::new()),
                 ortografia_popover: RefCell::new(None),
                 on_ortografia: RefCell::new(None),
+                poesia_gen: Cell::new(0),
             }
         }));
         let key_ctrl = gtk::EventControllerKey::new();
@@ -895,6 +902,7 @@ impl Editor {
         this.setup_plegado();
         this.setup_arrastrar();
         this.setup_ortografia();
+        this.setup_poesia();
         let weak = Rc::downgrade(&this.0);
         this.0.reader.set_on_plegar(move |linea| {
             if let Some(i) = weak.upgrade() {

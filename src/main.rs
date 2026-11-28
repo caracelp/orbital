@@ -27,6 +27,7 @@ mod open_dialog;
 mod panel_derecho;
 mod pestanas;
 mod pie_boveda;
+mod poesia_panel;
 mod preferences;
 mod reparto;
 mod resaltado;
