@@ -28,8 +28,8 @@ pub fn show(
         .title("General")
         .icon_name("preferences-system-symbolic")
         .build();
-    page.add(&editor_group(persist));
     let on_lectura: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(on_lectura);
+    page.add(&editor_group(persist, on_lectura.clone()));
     page.add(&toc_group(persist, on_lectura.clone()));
     page.add(&indice_group(persist, on_lectura.clone()));
     let group = adw::PreferencesGroup::builder()
@@ -113,7 +113,7 @@ pub fn show(
 }
 
 /// Grupo «Editor»: los números de línea de la vista Código (054).
-fn editor_group(persist: bool) -> adw::PreferencesGroup {
+fn editor_group(persist: bool, on_lectura: std::rc::Rc<dyn Fn()>) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
         .title("Editor")
         .description("Valen para todas las bóvedas.")
@@ -215,6 +215,67 @@ fn editor_group(persist: bool) -> adw::PreferencesGroup {
         }
     });
     group.add(&url_empty);
+    let handle_vis = adw::ComboRow::builder()
+        .title("Manija de arrastre de bloques")
+        .subtitle("Arrastrá bloques desde el margen izquierdo o abrí su menú contextual")
+        .model(&gtk::StringList::new(&[
+            "Mostrar al pasar el mouse",
+            "Siempre visible",
+            "Oculta",
+        ]))
+        .selected(crate::editor::arrastrar::visibilidad().indice())
+        .build();
+    {
+        let on_l = on_lectura.clone();
+        handle_vis.connect_selected_notify(move |row| {
+            let v = crate::editor::arrastrar::VisibilidadManija::desde_indice(row.selected());
+            if v == crate::editor::arrastrar::visibilidad() {
+                return;
+            }
+            crate::editor::arrastrar::set_visibilidad(v);
+            on_l();
+            if persist {
+                glib::spawn_future_local(async move {
+                    let _ = gio::spawn_blocking(move || {
+                        let mut s = crate::state::AppState::load();
+                        s.block_handle_visibility = v.clave().to_owned();
+                        s.save()
+                    })
+                    .await;
+                });
+            }
+        });
+    }
+    group.add(&handle_vis);
+    let handle_style = adw::ComboRow::builder()
+        .title("Estilo de manija de bloque")
+        .model(&gtk::StringList::new(&[
+            "⠿ Puntos (Grip)",
+            "● Punto",
+            "☰ Líneas",
+            "■ Cuadrado",
+        ]))
+        .selected(crate::editor::arrastrar::estilo().indice())
+        .build();
+    handle_style.connect_selected_notify(move |row| {
+        let e = crate::editor::arrastrar::EstiloManija::desde_indice(row.selected());
+        if e == crate::editor::arrastrar::estilo() {
+            return;
+        }
+        crate::editor::arrastrar::set_estilo(e);
+        on_lectura();
+        if persist {
+            glib::spawn_future_local(async move {
+                let _ = gio::spawn_blocking(move || {
+                    let mut s = crate::state::AppState::load();
+                    s.block_handle_style = e.clave().to_owned();
+                    s.save()
+                })
+                .await;
+            });
+        }
+    });
+    group.add(&handle_style);
     group
 }
 

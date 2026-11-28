@@ -4,6 +4,7 @@
 //! corre en otro hilo. Se guarda 2 s después de la última tecla, y antes de cambiar de nota, renombrar
 //! o cerrar ([`Editor::flush`]).
 
+pub mod arrastrar;
 mod buscar_en_nota;
 #[cfg(test)]
 #[path = "carrusel_tests.rs"]
@@ -286,6 +287,10 @@ struct Inner {
     flechas: sourceview5::GutterRendererPixbuf,
     /// Canal de los números de línea (`numeros.rs`, 054).
     numeros: sourceview5::GutterRendererText,
+    /// Canal de manijas de arrastre de bloques (`arrastrar.rs`, 073).
+    manijas: sourceview5::GutterRendererText,
+    /// Indicador visual de línea de destino al arrastrar bloques (`arrastrar.rs`, 073).
+    indicador_arrastre: gtk::DrawingArea,
     on_plegado: RefCell<Option<plegado::PlegadoFn>>,
     /// Últimas claves avisadas a la ventana.
     plegado_claves: RefCell<Vec<orbital_vault::Clave>>,
@@ -322,6 +327,8 @@ impl Editor {
             .build();
         let flechas = flechas::nuevo();
         let numeros = numeros::nuevo();
+        let manijas = arrastrar::nuevo_renderer();
+        let indicador_arrastre = arrastrar::nuevo_indicador();
         code::center_column(&code_scroller, &view, 860, Some(&flechas), Some(&numeros));
         // Números de línea (054): la preferencia vale para todas las ventanas.
         code::follow_line_numbers(&view, &numeros);
@@ -329,6 +336,7 @@ impl Editor {
         let capa_cursor = gtk::Overlay::new();
         capa_cursor.set_child(Some(&code_scroller));
         capa_cursor.add_overlay(&caren);
+        capa_cursor.add_overlay(&indicador_arrastre);
         let reader = reader::Reader::new();
         reader.widget().set_hexpand(true);
         reader.widget().set_vexpand(true);
@@ -517,6 +525,8 @@ impl Editor {
                 on_enfoque: RefCell::new(None),
                 flechas,
                 numeros,
+                manijas,
+                indicador_arrastre,
                 on_plegado: RefCell::new(None),
                 plegado_claves: RefCell::new(Vec::new()),
                 plegado_version: Cell::new(0),
@@ -853,6 +863,7 @@ impl Editor {
             });
         this.setup_multi_cursor();
         this.setup_plegado();
+        this.setup_arrastrar();
         let weak = Rc::downgrade(&this.0);
         this.0.reader.set_on_plegar(move |linea| {
             if let Some(i) = weak.upgrade() {

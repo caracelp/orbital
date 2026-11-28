@@ -299,6 +299,12 @@ impl Window {
         editor::pegar_url::set_modo_sin_seleccion(
             editor::pegar_url::ModoSinSeleccion::desde_clave(&state.url_paste_empty_mode),
         );
+        editor::arrastrar::set_visibilidad(editor::arrastrar::VisibilidadManija::desde_clave(
+            &state.block_handle_visibility,
+        ));
+        editor::arrastrar::set_estilo(editor::arrastrar::EstiloManija::desde_clave(
+            &state.block_handle_style,
+        ));
         // Valores por defecto de la tabla de contenidos (035).
         editor::reader::set_toc_defaults(state.toc.clone());
         // Y los del índice por etiqueta (036).

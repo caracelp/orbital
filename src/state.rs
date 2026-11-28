@@ -45,6 +45,10 @@ pub struct AppState {
     pub disable_url_into_selection: bool,
     /// Comportamiento al pegar URL sin selección (072): `nada`, `auto`, `vacio`, `angulos`.
     pub url_paste_empty_mode: String,
+    /// Visibilidad de la manija de arrastre de bloques (073): `hover`, `siempre`, `oculta`.
+    pub block_handle_visibility: String,
+    /// Estilo de ícono de la manija de bloques (073): `puntos`, `punto`, `lineas`, `cuadrado`.
+    pub block_handle_style: String,
     /// Valores por defecto de la tabla de contenidos (035): los toma un ` ```toc ` que no
     /// escribe esa opción.
     pub toc: orbital_vault::toc::TocDefaults,
@@ -141,6 +145,14 @@ impl AppState {
             .and_then(|e| e.value.as_text())
             .map(str::to_owned)
             .unwrap_or_default();
+        let block_handle_visibility = find(&entries, "block_handle_visibility")
+            .and_then(|e| e.value.as_text())
+            .map(str::to_owned)
+            .unwrap_or_default();
+        let block_handle_style = find(&entries, "block_handle_style")
+            .and_then(|e| e.value.as_text())
+            .map(str::to_owned)
+            .unwrap_or_default();
         let toc = toc_from(&entries);
         let indice = indice_from(&entries);
         let text_colors = match find(&entries, "text_colors").map(|e| &e.value) {
@@ -169,6 +181,8 @@ impl AppState {
             disable_smart_completion,
             disable_url_into_selection,
             url_paste_empty_mode,
+            block_handle_visibility,
+            block_handle_style,
             toc,
             indice,
             text_colors,
@@ -267,6 +281,18 @@ impl AppState {
             entries.push((
                 "url_paste_empty_mode",
                 PropValue::Text(self.url_paste_empty_mode.clone()),
+            ));
+        }
+        if !self.block_handle_visibility.is_empty() && self.block_handle_visibility != "hover" {
+            entries.push((
+                "block_handle_visibility",
+                PropValue::Text(self.block_handle_visibility.clone()),
+            ));
+        }
+        if !self.block_handle_style.is_empty() && self.block_handle_style != "puntos" {
+            entries.push((
+                "block_handle_style",
+                PropValue::Text(self.block_handle_style.clone()),
             ));
         }
         toc_entries(&self.toc, &mut entries);
