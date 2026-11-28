@@ -253,7 +253,9 @@ pub struct ListItem {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TaskMark {
     pub checked: bool,
-    /// Byte exacto del carácter de la casilla (`' '` o `'x'`) en el texto completo.
+    /// Carácter exacto dentro de `[…]` (`' '`, `'x'`, `'X'`, `'/'`, `'-'`, `'!'`, `'?'`, …) (079).
+    pub estado: char,
+    /// Byte exacto del carácter de la casilla en el texto completo.
     pub offset: usize,
 }
 
@@ -1192,9 +1194,16 @@ fn parse_item(ctx: &Ctx, evs: &[Ev], i: &mut usize) -> ListItem {
             Event::TaskListMarker(checked) => {
                 let abs = ctx.abs(range);
                 // El rango es `[ ]` o `[x]`: la casilla es el segundo byte.
+                let offset = abs.start + 1;
+                let estado = ctx
+                    .text
+                    .get(offset..)
+                    .and_then(|s| s.chars().next())
+                    .unwrap_or(if *checked { 'x' } else { ' ' });
                 task = Some(TaskMark {
                     checked: *checked,
-                    offset: abs.start + 1,
+                    estado,
+                    offset,
                 });
                 *i += 1;
             }
@@ -1216,9 +1225,16 @@ fn parse_item(ctx: &Ctx, evs: &[Ev], i: &mut usize) -> ListItem {
                     && matches!(ev, Event::Start(Tag::Paragraph))
                     && let Some((Event::TaskListMarker(checked), r)) = evs.get(*i + 1)
                 {
+                    let offset = ctx.abs(r).start + 1;
+                    let estado = ctx
+                        .text
+                        .get(offset..)
+                        .and_then(|s| s.chars().next())
+                        .unwrap_or(if *checked { 'x' } else { ' ' });
                     task = Some(TaskMark {
                         checked: *checked,
-                        offset: ctx.abs(r).start + 1,
+                        estado,
+                        offset,
                     });
                 }
                 flush(&mut loose, &mut loose_start, &mut blocks);
@@ -1233,7 +1249,50 @@ fn parse_item(ctx: &Ctx, evs: &[Ev], i: &mut usize) -> ListItem {
         }
     }
     flush(&mut loose, &mut loose_start, &mut blocks);
+    // Casillas de tarea personalizadas `- [/]`, `- [-]`, `- [!]`, … (079).
+    if task.is_none()
+        && let Some(first) = blocks.first_mut()
+        && let BlockKind::Paragraph(inlines) = &mut first.kind
+        && let Some(src) = ctx.text.get(first.source.start..first.source.end)
+        && let Some((ch, pref_len)) = extraer_casilla_personalizada(src)
+        && let Some(Inline::Text(t)) = inlines.first_mut()
+        && t.starts_with(&src[..pref_len])
+    {
+        t.drain(..pref_len);
+        if t.is_empty() {
+            inlines.remove(0);
+        }
+        task = Some(TaskMark {
+            checked: matches!(ch, 'x' | 'X'),
+            estado: ch,
+            offset: first.source.start + 1,
+        });
+    }
     ListItem { task, blocks }
+}
+
+/// Detecta una casilla personalizada `[<c>] ` (exactamente 1 carácter no corchete seguido de `] `
+/// o `]` al final) al inicio del primer párrafo de un ítem de lista (079).
+fn extraer_casilla_personalizada(src: &str) -> Option<(char, usize)> {
+    let rest = src.strip_prefix('[')?;
+    let mut chars = rest.chars();
+    let ch = chars.next()?;
+    if ch.is_control() || matches!(ch, '[' | ']' | ' ') {
+        return None;
+    }
+    let after_ch = chars.as_str();
+    let after_close = after_ch.strip_prefix(']')?;
+    let space_len = if after_close.starts_with(' ') || after_close.starts_with('\t') {
+        1
+    } else if after_close.is_empty()
+        || after_close.starts_with('\n')
+        || after_close.starts_with('\r')
+    {
+        0
+    } else {
+        return None;
+    };
+    Some((ch, 1 + ch.len_utf8() + 1 + space_len))
 }
 
 /// Valida y completa los parámetros de un codeblock generado. `None` = no es un bloque
@@ -2123,5 +2182,26 @@ pub fn toggle_task(source: &str, offset: usize) -> Option<String> {
     out.push_str(&source[..offset]);
     out.push_str(new);
     out.push_str(&source[offset + 1..]);
+    Some(out)
+}
+
+/// Cambia la casilla de una tarea en `offset` a cualquier carácter `nuevo` (079). Soporta
+/// caracteres UTF-8 de varios bytes dentro de `[…]`.
+pub fn set_task_state(source: &str, offset: usize, nuevo: char) -> Option<String> {
+    if offset == 0
+        || !source.is_char_boundary(offset)
+        || source.as_bytes().get(offset - 1) != Some(&b'[')
+    {
+        return None;
+    }
+    let ch = source.get(offset..)?.chars().next()?;
+    let next_idx = offset + ch.len_utf8();
+    if source.as_bytes().get(next_idx) != Some(&b']') {
+        return None;
+    }
+    let mut out = String::with_capacity(source.len() + 4);
+    out.push_str(&source[..offset]);
+    out.push(nuevo);
+    out.push_str(&source[next_idx..]);
     Some(out)
 }

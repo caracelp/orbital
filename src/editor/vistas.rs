@@ -369,6 +369,25 @@ impl Editor {
         b.end_user_action();
     }
 
+    /// Cambia la casilla de una tarea a cualquier carácter `nuevo` (079).
+    pub(super) fn set_task_state(&self, offset: usize, nuevo: char) {
+        let b = &self.0.buffer;
+        let text = b.text(&b.start_iter(), &b.end_iter(), true).to_string();
+        let Some(prefix) = text.get(..offset) else {
+            return;
+        };
+        let chars = prefix.chars().count() as i32;
+        let mut start = b.iter_at_offset(chars);
+        let mut end = b.iter_at_offset(chars + 1);
+        let mut buf_ch = [0u8; 4];
+        let s = nuevo.encode_utf8(&mut buf_ch);
+        b.begin_user_action();
+        b.delete(&mut start, &mut end);
+        let mut at = b.iter_at_offset(chars);
+        b.insert(&mut at, s);
+        b.end_user_action();
+    }
+
     /// Estado de vista de la nota abierta (025, pestañas): posición del cursor, desplazamiento
     /// de Código y vista elegida.
     pub fn estado_vista(&self) -> (i32, f64, Option<String>) {

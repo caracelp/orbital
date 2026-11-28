@@ -347,7 +347,8 @@ fn v13_css() -> String {
          .orbital-explorer-section + .orbital-explorer-section {{ box-shadow: inset 0 1px {line}; }}\n\
          button.orbital-section {{ min-height: 30px; padding: 0 6px; }}\n\
          button.orbital-list-item {{ color: {text}; padding: 6px 7px; font-weight: normal; }}\n\
-         button.orbital-list-item:hover {{ background: {selected}; color: {pink}; }}\n",
+         button.orbital-list-item:hover {{ background: {selected}; color: {pink}; }}\n\
+         button.orbital-task-pill {{ padding: 0 2px; min-height: 20px; min-width: 20px; border-radius: 5px; }}\n",
         top = HEADERBAR_BG.hex(),
         line = LINE.hex(),
         pink = ACCENT_TEXT.hex(),
@@ -373,6 +374,8 @@ fn v13_css() -> String {
 
 thread_local! {
     static CUSTOM_PROVIDER: std::cell::RefCell<Option<gtk::CssProvider>> =
+        const { std::cell::RefCell::new(None) };
+    static FOLDER_PROVIDER: std::cell::RefCell<Option<gtk::CssProvider>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -403,6 +406,25 @@ pub fn aplicar_personalizacion(css_extra: &str) {
                     &display,
                     &p,
                     gtk::STYLE_PROVIDER_PRIORITY_USER,
+                );
+            }
+            p
+        });
+        provider.load_from_string(css_extra);
+    });
+}
+
+/// Aplica en vivo los colores de carpetas del explorador (079) en su propio `CssProvider`.
+pub fn aplicar_carpetas_css(css_extra: &str) {
+    FOLDER_PROVIDER.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let provider = guard.get_or_insert_with(|| {
+            let p = gtk::CssProvider::new();
+            if let Some(display) = gdk::Display::default() {
+                gtk::style_context_add_provider_for_display(
+                    &display,
+                    &p,
+                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 5,
                 );
             }
             p
