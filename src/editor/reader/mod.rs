@@ -221,6 +221,10 @@ struct Inner {
     spoiler_copias: RefCell<HashMap<String, String>>,
     /// Esquemas de fichas conocidos para ocultar su bloque YAML crudo en Lectura (071).
     esquemas_ficha: RefCell<Vec<orbital_vault::fichas::EsquemaFicha>>,
+    /// Tipos de callout personalizados de `.orbital/callouts.yaml` (078).
+    config_callouts: RefCell<orbital_vault::callouts::ConfigCallouts>,
+    /// Texto copiable por cada enlace `orbital-copiar-callout:` (078).
+    callout_copias: RefCell<HashMap<String, String>>,
     /// Tramo/bloque Blur o Bone actualmente revelado temporalmente por hover (074).
     hover_ofuscado: RefCell<Option<String>>,
 }
@@ -316,6 +320,8 @@ impl Reader {
             spoiler_tags: RefCell::new(Vec::new()),
             spoiler_copias: RefCell::new(HashMap::new()),
             esquemas_ficha: RefCell::new(orbital_vault::fichas::esquemas_predeterminados()),
+            config_callouts: RefCell::new(orbital_vault::callouts::ConfigCallouts::default()),
+            callout_copias: RefCell::new(HashMap::new()),
             hover_ofuscado: RefCell::new(None),
         }));
         this.create_tags();
@@ -407,6 +413,45 @@ impl Reader {
         *self.0.esquemas_ficha.borrow_mut() = esquemas;
     }
 
+    /// Actualiza los tipos de callout personalizados de `.orbital/callouts.yaml` (078).
+    pub fn set_config_callouts(&self, cfg: orbital_vault::callouts::ConfigCallouts) {
+        *self.0.config_callouts.borrow_mut() = cfg;
+    }
+
+    /// Pliega (`true`) o despliega (`false`) todos los callouts plegables visibles en la nota (078).
+    /// Devuelve la cantidad de callouts afectados.
+    pub fn plegar_todos_callouts(&self, plegar: bool) -> usize {
+        let mut nombres = Vec::new();
+        for b in self.0.blocks.borrow().iter() {
+            for c in &b.capas {
+                if let capas::Capa::Callout {
+                    cuerpo: Some(tag), ..
+                } = c
+                    && let Some(n) = tag.name()
+                {
+                    nombres.push((tag.clone(), n.to_string()));
+                }
+            }
+        }
+        let mut cambiados = 0usize;
+        for (tag, nombre) in nombres {
+            if tag.is_invisible() != plegar {
+                tag.set_invisible(plegar);
+                if let Some(clave) = self.0.clave_de.borrow().get(&nombre) {
+                    let mut alt = self.0.alternados.borrow_mut();
+                    if !alt.remove(clave) {
+                        alt.insert(*clave);
+                    }
+                }
+                cambiados += 1;
+            }
+        }
+        if cambiados > 0 {
+            self.0.view.queue_draw();
+        }
+        cambiados
+    }
+
     /// Limpia los resaltados de búsqueda en la vista formateada.
     pub fn clear_find_highlights(&self) {
         let b = self.buffer();
@@ -441,6 +486,7 @@ impl Reader {
         i.replegado.set(i.replegado.get() + 1);
         i.alternados.borrow_mut().clear();
         i.clave_de.borrow_mut().clear();
+        i.callout_copias.borrow_mut().clear();
         *i.hover_ofuscado.borrow_mut() = None;
         i.hay_formulas.set(false);
         let table = self.buffer().tag_table();

@@ -54,7 +54,11 @@ table.orbital-sheet{border-collapse:collapse;margin:0.85em 0;width:100%}\
 table.orbital-sheet th{background:#f2edf4;font-weight:700}\
 .orbital-columnas{margin:0.85em 0;display:flex;flex-direction:column;gap:0.75em}\
 .orbital-columnas-fila{display:flex;flex-wrap:wrap;gap:0.75em;align-items:stretch}\
-.orbital-columna{min-width:0;box-sizing:border-box;border:1px solid #e2e2e8;border-radius:8px;padding:0.65em 0.85em}";
+.orbital-columna{min-width:0;box-sizing:border-box;border:1px solid #e2e2e8;border-radius:8px;padding:0.65em 0.85em}\
+.orbital-callout{margin:0.85em 0;border-left:4px solid var(--callout-color,#4d9bff);border-radius:6px;\
+background:color-mix(in srgb,var(--callout-color,#4d9bff) 10%,#ffffff);padding:0.55em 0.9em}\
+.orbital-callout-title{font-weight:700;color:var(--callout-color,#2563eb);margin-bottom:0.35em;cursor:pointer}\
+.orbital-callout-body>:first-child{margin-top:0}.orbital-callout-body>:last-child{margin-bottom:0}";
 
 /// Título de la página: el título de la nota (frontmatter) o el nombre del archivo.
 fn titulo(texto: &str, defecto: &str) -> String {
@@ -105,6 +109,40 @@ fn es_generado(lang: &str) -> bool {
         lang,
         "indice" | "toc" | "table-of-contents" | "tabla-de-contenidos"
     )
+}
+
+/// Exporta un bloque de cita `> [!tipo]` / `> [!tipo|meta]` como callout HTML estilizado (078).
+fn exportar_callout_md(src: &str, medios: &Medios) -> Option<String> {
+    let doc = orbital_vault::render::render_markdown(src);
+    let [b] = doc.blocks.as_slice() else {
+        return None;
+    };
+    let orbital_vault::render::BlockKind::Callout {
+        kind,
+        title,
+        folded,
+        extra,
+        ..
+    } = &b.kind
+    else {
+        return None;
+    };
+    let ex = extra.as_deref();
+    let tipo = ex.map_or(kind.clave(), |e| e.raw_kind.as_str());
+    let raw_body = ex.map_or("", |e| e.raw_body.as_str());
+    let cuerpo_html = fragmento_html(raw_body, medios);
+    let color = ex
+        .and_then(|e| e.color.as_deref())
+        .unwrap_or_else(|| orbital_vault::callouts::color_defecto_html(kind));
+    Some(orbital_vault::callouts::callout_a_html(
+        tipo,
+        title,
+        ex.is_some_and(|e| e.sin_titulo),
+        *folded,
+        color,
+        ex.and_then(|e| e.metadata.as_deref()),
+        &cuerpo_html,
+    ))
 }
 
 fn ofuscado_html(
@@ -269,7 +307,37 @@ fn con_medios<'a>(
     let mut sheet: Option<String> = None;
     // Un bloque `col` de columnas (077).
     let mut col_block: Option<String> = None;
+    // Un bloque `ad-<tipo>` de callout/admonition (078).
+    let mut ad_block: Option<(String, String)> = None;
     eventos.filter_map(move |(ev, rango)| {
+        if let Some((_, texto)) = &mut ad_block {
+            return match ev {
+                Event::Text(t) => {
+                    texto.push_str(&t);
+                    None
+                }
+                Event::End(TagEnd::CodeBlock) => {
+                    let (tipo, texto) = ad_block.take()?;
+                    let ad = orbital_vault::callouts::parsear_admonition(&tipo, &texto);
+                    let cuerpo_html = fragmento_html(&ad.extra.raw_body, medios);
+                    let color =
+                        ad.extra.color.as_deref().unwrap_or_else(|| {
+                            orbital_vault::callouts::color_defecto_html(&ad.kind)
+                        });
+                    let html = orbital_vault::callouts::callout_a_html(
+                        &ad.extra.raw_kind,
+                        &ad.title,
+                        ad.extra.sin_titulo,
+                        ad.folded,
+                        color,
+                        ad.extra.metadata.as_deref(),
+                        &cuerpo_html,
+                    );
+                    Some((Event::Html((html + "\n").into()), rango))
+                }
+                _ => None,
+            };
+        }
         if let Some(texto) = &mut col_block {
             return match ev {
                 Event::Text(t) => {
@@ -396,6 +464,10 @@ fn con_medios<'a>(
         }
         if let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) = &ev {
             let lang = info.split_whitespace().next().unwrap_or("");
+            if let Some(ad_tipo) = orbital_vault::callouts::tipo_admonition(lang) {
+                ad_block = Some((ad_tipo.to_owned(), String::new()));
+                return None;
+            }
             if lang.eq_ignore_ascii_case("col") {
                 col_block = Some(String::new());
                 return None;
@@ -435,7 +507,8 @@ fn con_medios<'a>(
                 TagEnd::Paragraph,
             ),
             Event::Start(Tag::BlockQuote(_)) => (
-                orbital_vault::columnas::exportar_callout_col_si_aplica(&cuerpo[rango.clone()]),
+                orbital_vault::columnas::exportar_callout_col_si_aplica(&cuerpo[rango.clone()])
+                    .or_else(|| exportar_callout_md(&cuerpo[rango.clone()], medios)),
                 TagEnd::BlockQuote(None),
             ),
             Event::Start(Tag::Table(_)) => (
@@ -1178,5 +1251,18 @@ mod tests {
     fn sin_titulo_usa_el_nombre_de_archivo() {
         let out = html_md("# Solo encabezado\n", "apunte.md");
         assert!(out.contains("<title>apunte.md</title>"), "{out}");
+    }
+
+    #[test]
+    fn exporta_callouts_avanzados_y_admonition() {
+        let md = "> [!tip|destacado]- Truco\n> Cuerpo del truco\n\n```ad-lore\ntitle: Crónica\ncollapse: open\ncolor: 255, 140, 198\nmetadata: rpg\n\nTexto **interno**\n```\n";
+        let out = html_md(md, "callouts.md");
+        assert!(out.contains("data-callout=\"tip\""), "{out}");
+        assert!(out.contains("data-callout-metadata=\"destacado\""), "{out}");
+        assert!(out.contains("<details class=\"orbital-callout\""), "{out}");
+        assert!(out.contains("data-callout=\"lore\""), "{out}");
+        assert!(out.contains("--callout-color:#ff8cc6"), "{out}");
+        assert!(out.contains("data-callout-metadata=\"rpg\""), "{out}");
+        assert!(out.contains("<strong>interno</strong>"), "{out}");
     }
 }

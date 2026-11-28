@@ -10,6 +10,7 @@ pub mod aux_files;
 pub mod bases;
 mod bloque_medios;
 pub mod bloques;
+pub mod callouts;
 pub mod carrusel;
 pub mod colores;
 pub mod columnas;

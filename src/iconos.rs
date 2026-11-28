@@ -176,6 +176,11 @@ fn trazo(nombre: &str) -> Option<gsk::Path> {
     })
 }
 
+/// Indica si existe un trazo integrado con ese nombre.
+pub(crate) fn tiene(nombre: &str) -> bool {
+    TRAZOS.iter().any(|(n, _)| *n == nombre)
+}
+
 /// Dibuja el ícono `nombre` en un cuadrado de `lado` px con esquina en (`x`, `y`), con trazo
 /// del `color` (para capas dibujadas a mano, como la vista formateada).
 pub(crate) fn dibujar(

@@ -31,6 +31,7 @@ impl Reader {
                 // tarjeta empieza en un texto que se oculta al abrirla: ese se recorre siempre.
                 l.url.starts_with(super::bloques::URL_CALLOUT)
                     || l.url.starts_with(super::bloques::URL_COPIAR_SPOILER)
+                    || l.url.starts_with(super::bloques::URL_COPIAR_CALLOUT)
                     || !it.tags().iter().any(|t| t.is_invisible())
             })
             .collect()
@@ -73,7 +74,9 @@ impl Reader {
             for tag in iter.tags() {
                 let url = i.links.borrow().get(&tag).cloned();
                 if let Some(u) = &url
-                    && (reader.alternar_callout(u) || reader.copiar_spoiler(u))
+                    && (reader.alternar_callout(u)
+                        || reader.copiar_spoiler(u)
+                        || reader.copiar_callout(u))
                 {
                     g.set_state(gtk::EventSequenceState::Claimed);
                     return;
@@ -202,7 +205,10 @@ impl Reader {
             self.plegar(linea);
             return true;
         }
-        if self.alternar_callout(&item.url) || self.copiar_spoiler(&item.url) {
+        if self.alternar_callout(&item.url)
+            || self.copiar_spoiler(&item.url)
+            || self.copiar_callout(&item.url)
+        {
             return true;
         }
         if let Some(f) = self.0.on_link.borrow().as_ref() {
@@ -217,6 +223,17 @@ impl Reader {
             return false;
         };
         if let Some(texto) = self.0.spoiler_copias.borrow().get(clave).cloned() {
+            self.0.view.clipboard().set_text(&texto);
+        }
+        true
+    }
+
+    /// Copia al portapapeles el cuerpo de un callout con `boton_copiar` (078).
+    pub(super) fn copiar_callout(&self, url: &str) -> bool {
+        let Some(clave) = url.strip_prefix(super::bloques::URL_COPIAR_CALLOUT) else {
+            return false;
+        };
+        if let Some(texto) = self.0.callout_copias.borrow().get(clave).cloned() {
             self.0.view.clipboard().set_text(&texto);
         }
         true
