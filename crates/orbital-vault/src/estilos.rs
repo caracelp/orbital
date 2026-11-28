@@ -638,6 +638,67 @@ pub fn guardar_estilos(raiz: &Path, cfg: &EstilosConfig, ctx: &WriteCtx) -> Resu
     Ok(())
 }
 
+/// Normaliza un nombre de archivo de snippet CSS (`kebab-case.css`, sin rutas).
+pub fn sanitizar_nombre_snippet(nombre: &str) -> String {
+    let base = nombre
+        .trim()
+        .strip_suffix(".css")
+        .or_else(|| nombre.trim().strip_suffix(".CSS"))
+        .unwrap_or(nombre.trim());
+    let limpio: String = base
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else if c.is_whitespace() || c == '.' {
+                '-'
+            } else {
+                '\0'
+            }
+        })
+        .filter(|&c| c != '\0')
+        .collect();
+    let limpio = limpio.trim_matches('-').to_owned();
+    if limpio.is_empty() {
+        String::new()
+    } else {
+        format!("{limpio}.css")
+    }
+}
+
+/// Crea o actualiza un snippet CSS dentro de `.orbital/estilos/` de forma atómica (079).
+pub fn guardar_snippet(raiz: &Path, nombre: &str, css: &str) -> Result<String, VaultError> {
+    let archivo = sanitizar_nombre_snippet(nombre);
+    if archivo.is_empty() {
+        return Err(VaultError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Nombre de snippet vacío o inválido",
+        )));
+    }
+    let dir = raiz.join(CARPETA_ESTILOS);
+    fs::create_dir_all(&dir)?;
+    let abs = dir.join(&archivo);
+    atomic_write(&abs, css.as_bytes())?;
+    Ok(archivo)
+}
+
+/// Elimina un snippet CSS dentro de `.orbital/estilos/` (079).
+pub fn eliminar_snippet(raiz: &Path, archivo: &str) -> Result<(), VaultError> {
+    let limpio = sanitizar_nombre_snippet(archivo);
+    if limpio.is_empty() || limpio != archivo {
+        return Err(VaultError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Nombre de snippet inválido",
+        )));
+    }
+    let abs = raiz.join(CARPETA_ESTILOS).join(&limpio);
+    if abs.is_file() {
+        fs::remove_file(abs)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

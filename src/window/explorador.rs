@@ -100,6 +100,17 @@ impl Window {
             } else {
                 icon.set_icon_name(Some(icon_for(entry.kind)));
             }
+            // Carpetas coloreadas (079): complementa los íconos de 062 con fondo, texto y radio.
+            for cls in content.css_classes() {
+                if cls.as_str().starts_with("orbital-carpeta-color-") {
+                    content.remove_css_class(cls.as_str());
+                }
+            }
+            let es_carpeta = entry.kind == EntryKind::Folder;
+            if let Some(cls) = tree_for_bind.clase_estilo_carpeta(entry.path.as_str(), es_carpeta) {
+                content.add_css_class(&cls);
+            }
+            icon.set_visible(!es_carpeta || !tree_for_bind.ocultar_icono_carpeta());
             label.set_label(&name);
             let what = match entry.kind {
                 EntryKind::Folder => "Carpeta",

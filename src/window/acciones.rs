@@ -938,6 +938,7 @@ impl Window {
                 move || {
                     this.recargar_config_fichas();
                     this.recargar_config_callouts();
+                    this.recargar_casillas_carpetas();
                     this.0.code_editor.refrescar_manijas();
                     this.0.code_editor.render_now();
                 }
@@ -998,6 +999,73 @@ impl Window {
                     .unwrap_or_default();
             this.0.code_editor.set_config_callouts(cfg);
         });
+    }
+
+    /// Carga `.orbital/casillas-carpetas.yaml` después del primer cuadro (079).
+    pub(super) fn casillas_carpetas_en_show_vault(&self) {
+        let Some(vault) = self.0.vault.borrow().clone() else {
+            return;
+        };
+        let root = vault.root().to_path_buf();
+        let sesion = self.0.vault_session.get();
+        let this = self.clone();
+        self.after_next_frame(move || {
+            if this.0.vault_session.get() != sesion {
+                return;
+            }
+            glib::spawn_future_local(async move {
+                let cfg = gio::spawn_blocking(move || {
+                    orbital_vault::casillas_carpetas::cargar_casillas_carpetas(&root)
+                })
+                .await
+                .unwrap_or_default();
+                if this.0.vault_session.get() == sesion {
+                    this.aplicar_casillas_carpetas(cfg);
+                }
+            });
+        });
+    }
+
+    /// Recarga `.orbital/casillas-carpetas.yaml` tras un cambio en Preferencias (079).
+    pub(super) fn recargar_casillas_carpetas(&self) {
+        let Some(vault) = self.0.vault.borrow().clone() else {
+            return;
+        };
+        let root = vault.root().to_path_buf();
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let cfg = gio::spawn_blocking(move || {
+                orbital_vault::casillas_carpetas::cargar_casillas_carpetas(&root)
+            })
+            .await
+            .unwrap_or_default();
+            this.aplicar_casillas_carpetas(cfg);
+        });
+    }
+
+    fn aplicar_casillas_carpetas(
+        &self,
+        cfg: orbital_vault::casillas_carpetas::ConfigCasillasCarpetas,
+    ) {
+        let css = cfg.generar_css_carpetas();
+        crate::style::aplicar_carpetas_css(&css);
+        self.0.code_editor.set_config_casillas(cfg.clone());
+        *self.0.casillas_carpetas.borrow_mut() = cfg;
+        self.refrescar_iconos_ui();
+    }
+
+    /// Clase CSS `.orbital-carpeta-color-<idx>` aplicable a una fila del explorador (079).
+    pub(super) fn clase_estilo_carpeta(&self, ruta: &str, es_carpeta: bool) -> Option<String> {
+        self.0
+            .casillas_carpetas
+            .borrow()
+            .resolver_carpeta_idx(ruta, es_carpeta)
+            .map(|idx| format!("orbital-carpeta-color-{idx}"))
+    }
+
+    /// Si se ocultan los íconos de carpetas en el explorador (079).
+    pub(super) fn ocultar_icono_carpeta(&self) -> bool {
+        self.0.casillas_carpetas.borrow().ocultar_icono_carpeta
     }
 
     /// Diálogo rápido para insertar un callout `> [!tipo]` o bloque ```` ```ad-tipo ```` (078).

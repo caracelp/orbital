@@ -817,6 +817,12 @@ impl Editor {
                 Editor(inner).toggle_task(offset);
             }
         });
+        let weak_st = Rc::downgrade(&this.0);
+        this.0.reader.set_on_set_task(move |offset, ch| {
+            if let Some(inner) = weak_st.upgrade() {
+                Editor(inner).set_task_state(offset, ch);
+            }
+        });
         let weak = Rc::downgrade(&this.0);
         this.0.reader.set_on_link(move |url| {
             if let Some(inner) = weak.upgrade()
@@ -1205,6 +1211,15 @@ impl Editor {
     pub fn set_config_callouts(&self, cfg: orbital_vault::callouts::ConfigCallouts) {
         self.0.reader.set_config_callouts(cfg.clone());
         *self.0.config_callouts.borrow_mut() = cfg;
+        self.render_now();
+    }
+
+    /// Actualiza las casillas de tarea personalizadas de `.orbital/casillas-carpetas.yaml` (079).
+    pub fn set_config_casillas(
+        &self,
+        cfg: orbital_vault::casillas_carpetas::ConfigCasillasCarpetas,
+    ) {
+        self.0.reader.set_config_casillas(cfg);
         self.render_now();
     }
 

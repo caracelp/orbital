@@ -608,6 +608,7 @@ fn indice_group(persist: bool, on_lectura: std::rc::Rc<dyn Fn()>) -> adw::Prefer
 }
 
 type AplicarEstilo = std::rc::Rc<dyn Fn(&dyn Fn(&mut orbital_vault::estilos::EstilosConfig))>;
+type RefrescoSlot = std::rc::Rc<std::cell::RefCell<Option<std::rc::Rc<dyn Fn()>>>>;
 
 /// Pestaña «Estilo» (070 + 078): personalización visual en vivo (acento, fondo, tipografía,
 /// bordes), callouts propios, snippets CSS GTK (`/* @settings */`), e importar/exportar.
@@ -627,7 +628,7 @@ fn estilo_page(
         .build();
 
     let cfg = Rc::new(RefCell::new(estilos::cargar_estilos(&root)));
-    let snippets = Rc::new(estilos::cargar_snippets(&root));
+    let snippets = Rc::new(RefCell::new(estilos::cargar_snippets(&root)));
 
     let aplicar: AplicarEstilo = {
         let (cfg, snippets, root) = (cfg.clone(), snippets.clone(), root.clone());
@@ -641,7 +642,7 @@ fn estilo_page(
                 }
                 g.clone()
             };
-            let css = estilos::generar_css(&nuevo, &snippets);
+            let css = estilos::generar_css(&nuevo, &snippets.borrow());
             crate::style::aplicar_personalizacion(&css);
             if persist {
                 let r = root.clone();
@@ -870,36 +871,165 @@ fn estilo_page(
     g_tipo.add(&radio);
     page.add(&g_tipo);
 
-    // 3. Snippets CSS GTK y controles dinámicos `/* @settings */`
+    // 3. Gestor de snippets CSS GTK y controles dinámicos `/* @settings */` (070 + 079)
     let g_snip = adw::PreferencesGroup::builder()
         .title("Snippets CSS GTK (.orbital/estilos/)")
-        .description(if snippets.is_empty() {
-            "Podés agregar archivos .css en .orbital/estilos/ con bloques /* @settings */."
-        } else {
-            "Activá snippets y ajustá sus controles declarados con /* @settings */."
-        })
+        .description("Creá, editá, activá o eliminá snippets .css con soporte /* @settings */.")
         .build();
-    for sn in snippets.iter() {
-        let archivo = sn.archivo.clone();
-        let sw = adw::SwitchRow::builder()
-            .title(&sn.nombre)
-            .subtitle(&sn.archivo)
-            .active(estado.snippets_activos.iter().any(|a| a == &sn.archivo))
-            .build();
-        let aplicar_sw = aplicar.clone();
-        sw.connect_active_notify(move |row| {
-            let on = row.is_active();
-            let a = archivo.clone();
-            aplicar_sw(&|c| {
-                c.snippets_activos.retain(|x| x != &a);
-                if on {
-                    c.snippets_activos.push(a.clone());
+    let lista_snips = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    let caja_ctrls = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .margin_top(8)
+        .build();
+    g_snip.add(&lista_snips);
+    g_snip.add(&caja_ctrls);
+
+    type RefrescoSnip = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+    let refrescar_snips: RefrescoSnip = Rc::new(RefCell::new(None));
+    {
+        let (root_s, cfg_s, snips_s, aplicar_s, lista_s, ctrls_s, dlg_s, refr_s) = (
+            root.clone(),
+            cfg.clone(),
+            snippets.clone(),
+            aplicar.clone(),
+            lista_snips.clone(),
+            caja_ctrls.clone(),
+            dialog.clone(),
+            refrescar_snips.clone(),
+        );
+        let f: Rc<dyn Fn()> = Rc::new(move || {
+            let nuevos = estilos::cargar_snippets(&root_s);
+            *snips_s.borrow_mut() = nuevos.clone();
+            let css = estilos::generar_css(&cfg_s.borrow(), &nuevos);
+            crate::style::aplicar_personalizacion(&css);
+            while let Some(c) = lista_s.first_child() {
+                lista_s.remove(&c);
+            }
+            while let Some(c) = ctrls_s.first_child() {
+                ctrls_s.remove(&c);
+            }
+            let est_actual = cfg_s.borrow().clone();
+            if nuevos.is_empty() {
+                let vacio = adw::ActionRow::builder()
+                    .title("Sin snippets CSS todavía")
+                    .subtitle("Usá «Nuevo snippet CSS…» o generá uno desde casillas y carpetas")
+                    .build();
+                lista_s.append(&vacio);
+                return;
+            }
+            for sn in &nuevos {
+                let archivo = sn.archivo.clone();
+                let row = adw::ActionRow::builder()
+                    .title(&sn.nombre)
+                    .subtitle(&sn.archivo)
+                    .build();
+                let sw = gtk::Switch::builder()
+                    .active(est_actual.snippets_activos.iter().any(|a| a == &sn.archivo))
+                    .valign(gtk::Align::Center)
+                    .build();
+                {
+                    let aplicar_sw = aplicar_s.clone();
+                    let a = archivo.clone();
+                    sw.connect_state_set(move |_, on| {
+                        let a = a.clone();
+                        aplicar_sw(&|c| {
+                            c.snippets_activos.retain(|x| x != &a);
+                            if on {
+                                c.snippets_activos.push(a.clone());
+                            }
+                        });
+                        glib::Propagation::Proceed
+                    });
                 }
-            });
+                let btn_edit = gtk::Button::builder()
+                    .icon_name("document-edit-symbolic")
+                    .tooltip_text("Editar CSS")
+                    .valign(gtk::Align::Center)
+                    .css_classes(["flat"])
+                    .build();
+                {
+                    let (r, dlg, refr, arch, css_orig) = (
+                        root_s.clone(),
+                        dlg_s.clone(),
+                        refr_s.clone(),
+                        archivo.clone(),
+                        sn.css.clone(),
+                    );
+                    btn_edit.connect_clicked(move |_| {
+                        abrir_editor_snippet_dialog(
+                            &dlg,
+                            r.clone(),
+                            Some(arch.clone()),
+                            &css_orig,
+                            None,
+                            refr.clone(),
+                        );
+                    });
+                }
+                let btn_del = gtk::Button::builder()
+                    .icon_name("user-trash-symbolic")
+                    .tooltip_text("Eliminar snippet")
+                    .valign(gtk::Align::Center)
+                    .css_classes(["flat"])
+                    .build();
+                {
+                    let (r, a, ap, refr, dlg) = (
+                        root_s.clone(),
+                        archivo.clone(),
+                        aplicar_s.clone(),
+                        refr_s.clone(),
+                        dlg_s.clone(),
+                    );
+                    btn_del.connect_clicked(move |_| {
+                        if estilos::eliminar_snippet(&r, &a).is_ok() {
+                            let a_c = a.clone();
+                            ap(&|c| c.snippets_activos.retain(|x| x != &a_c));
+                            if let Some(cb) = refr.borrow().as_ref() {
+                                cb();
+                            }
+                            dlg.add_toast(adw::Toast::new(&format!("Snippet «{a}» eliminado")));
+                        }
+                    });
+                }
+                row.add_suffix(&btn_edit);
+                row.add_suffix(&btn_del);
+                row.add_suffix(&sw);
+                lista_s.append(&row);
+
+                if !sn.controles.is_empty() {
+                    let g_ctrl = adw::PreferencesGroup::builder().title(&sn.nombre).build();
+                    agregar_controles_snippet(&g_ctrl, sn, &est_actual, &aplicar_s);
+                    ctrls_s.append(&g_ctrl);
+                }
+            }
         });
-        g_snip.add(&sw);
-        agregar_controles_snippet(&g_snip, sn, &estado, &aplicar);
+        *refrescar_snips.borrow_mut() = Some(f.clone());
+        f();
     }
+
+    let row_nuevo_snip = adw::ActionRow::builder()
+        .title("Nuevo snippet CSS…")
+        .subtitle("Crea un archivo .css en .orbital/estilos/ con editor integrado")
+        .activatable(true)
+        .build();
+    row_nuevo_snip.add_suffix(&gtk::Image::from_icon_name("list-add-symbolic"));
+    {
+        let (dlg, r, ap, refr) = (
+            dialog.clone(),
+            root.clone(),
+            aplicar.clone(),
+            refrescar_snips.clone(),
+        );
+        row_nuevo_snip.connect_activated(move |_| {
+            let plantilla = "/* @settings\nname: Mi snippet\nsettings:\n  - id: mi-color\n    title: Color propio\n    type: variable-color\n    default: '#ff8cc6'\n*/\n\n/* Reglas GTK CSS */\n";
+            abrir_editor_snippet_dialog(&dlg, r.clone(), None, plantilla, Some(ap.clone()), refr.clone());
+        });
+    }
+    g_snip.add(&row_nuevo_snip);
     page.add(&g_snip);
 
     // 4. Perfil de estilo: exportar / importar / restablecer
@@ -972,10 +1102,617 @@ fn estilo_page(
         root.clone(),
         persist,
         dialog,
-        on_lectura,
+        on_lectura.clone(),
     ));
 
+    // 6 y 7. Casillas de tarea personalizadas y carpetas coloreadas (079)
+    let (g_casillas, g_carpetas) = casillas_y_carpetas_groups(
+        root.clone(),
+        persist,
+        dialog,
+        on_lectura,
+        aplicar.clone(),
+        refrescar_snips,
+    );
+    page.add(&g_casillas);
+    page.add(&g_carpetas);
+
     page
+}
+
+/// Diálogo para crear o editar un snippet `.css` dentro de `.orbital/estilos/` (079).
+fn abrir_editor_snippet_dialog(
+    parent: &adw::PreferencesDialog,
+    root: PathBuf,
+    archivo_existente: Option<String>,
+    css_inicial: &str,
+    activar_nuevo: Option<AplicarEstilo>,
+    refrescar: RefrescoSlot,
+) {
+    let dlg = adw::Dialog::builder()
+        .title(if archivo_existente.is_some() {
+            "Editar snippet CSS"
+        } else {
+            "Nuevo snippet CSS"
+        })
+        .content_width(520)
+        .content_height(440)
+        .build();
+    let tv = adw::ToolbarView::new();
+    let hb = adw::HeaderBar::new();
+    let btn_cancel = gtk::Button::with_label("Cancelar");
+    let btn_ok = gtk::Button::builder()
+        .label("Guardar")
+        .css_classes(["suggested-action"])
+        .build();
+    hb.pack_start(&btn_cancel);
+    hb.pack_end(&btn_ok);
+    tv.add_top_bar(&hb);
+
+    let box_c = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(10)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    let grp = adw::PreferencesGroup::new();
+    let e_nombre = adw::EntryRow::builder()
+        .title("Nombre del archivo (.css)")
+        .text(archivo_existente.as_deref().unwrap_or("mi-estilo.css"))
+        .editable(archivo_existente.is_none())
+        .build();
+    grp.add(&e_nombre);
+    box_c.append(&grp);
+
+    let tbuf = gtk::TextBuffer::new(None);
+    tbuf.set_text(css_inicial);
+    let tview = gtk::TextView::builder()
+        .buffer(&tbuf)
+        .monospace(true)
+        .wrap_mode(gtk::WrapMode::WordChar)
+        .top_margin(8)
+        .bottom_margin(8)
+        .left_margin(8)
+        .right_margin(8)
+        .build();
+    let sc = gtk::ScrolledWindow::builder()
+        .vexpand(true)
+        .hexpand(true)
+        .min_content_height(240)
+        .child(&tview)
+        .css_classes(["card"])
+        .build();
+    box_c.append(&sc);
+    tv.set_content(Some(&box_c));
+    dlg.set_child(Some(&tv));
+
+    {
+        let d = dlg.clone();
+        btn_cancel.connect_clicked(move |_| {
+            d.close();
+        });
+    }
+    {
+        let d = dlg.clone();
+        let parent_dlg = parent.clone();
+        btn_ok.connect_clicked(move |_| {
+            let nombre = e_nombre.text().to_string();
+            let css = tbuf
+                .text(&tbuf.start_iter(), &tbuf.end_iter(), true)
+                .to_string();
+            match orbital_vault::estilos::guardar_snippet(&root, &nombre, &css) {
+                Ok(archivo) => {
+                    if let Some(ap) = &activar_nuevo {
+                        let a = archivo.clone();
+                        ap(&|c| {
+                            if !c.snippets_activos.iter().any(|x| x == &a) {
+                                c.snippets_activos.push(a.clone());
+                            }
+                        });
+                    }
+                    if let Some(cb) = refrescar.borrow().as_ref() {
+                        cb();
+                    }
+                    parent_dlg.add_toast(adw::Toast::new(&format!("Snippet «{archivo}» guardado")));
+                    d.close();
+                }
+                Err(e) => {
+                    parent_dlg.add_toast(adw::Toast::new(&format!("Error al guardar: {e}")));
+                }
+            }
+        });
+    }
+    dlg.present(Some(parent));
+}
+
+/// Grupos «Casillas de tarea personalizadas» y «Carpetas coloreadas» (079).
+fn casillas_y_carpetas_groups(
+    root: PathBuf,
+    persist: bool,
+    dialog: &adw::PreferencesDialog,
+    on_lectura: std::rc::Rc<dyn Fn()>,
+    aplicar_estilo: AplicarEstilo,
+    refrescar_snips: RefrescoSlot,
+) -> (adw::PreferencesGroup, adw::PreferencesGroup) {
+    use orbital_vault::casillas_carpetas::{
+        self, ConfigCasillasCarpetas, EstiloCarpeta, EstiloCasilla,
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let cfg = Rc::new(RefCell::new(casillas_carpetas::cargar_casillas_carpetas(
+        &root,
+    )));
+    let guardar = {
+        let root = root.clone();
+        let on_lectura = on_lectura.clone();
+        Rc::new(move |nuevo: ConfigCasillasCarpetas| {
+            crate::style::aplicar_carpetas_css(&nuevo.generar_css_carpetas());
+            if persist {
+                let r = root.clone();
+                let on_l = on_lectura.clone();
+                glib::spawn_future_local(async move {
+                    let _ = gio::spawn_blocking(move || {
+                        let ctx = crate::write_ctx::now(None);
+                        casillas_carpetas::guardar_casillas_carpetas(&r, &nuevo, &ctx)
+                    })
+                    .await;
+                    on_l();
+                });
+            } else {
+                on_lectura();
+            }
+        })
+    };
+
+    // --- Grupo Casillas ---
+    let g_cas = adw::PreferencesGroup::builder()
+        .title("Casillas de tarea personalizadas")
+        .description("Estados de 1 carácter (- [/], - [-], - [!], …). Clic derecho sobre cualquier casilla en Lectura para cambiarla.")
+        .build();
+    let lista_cas = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    g_cas.add(&lista_cas);
+
+    type RefSlot = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+    let poblar_cas: RefSlot = Rc::new(RefCell::new(None));
+    {
+        let (cfg, guardar, lista_cas, poblar_c) = (
+            cfg.clone(),
+            guardar.clone(),
+            lista_cas.clone(),
+            poblar_cas.clone(),
+        );
+        let f: Rc<dyn Fn()> = Rc::new(move || {
+            while let Some(c) = lista_cas.first_child() {
+                lista_cas.remove(&c);
+            }
+            let items = cfg.borrow().casillas.clone();
+            for (idx, c) in items.into_iter().enumerate() {
+                let mut detalles = vec![format!("[{}]", c.marca), c.color.clone()];
+                if c.tachado {
+                    detalles.push("tachado".into());
+                }
+                if c.negrita {
+                    detalles.push("negrita".into());
+                }
+                if c.cursiva {
+                    detalles.push("cursiva".into());
+                }
+                if c.bloquear_clic {
+                    detalles.push("clic bloqueado".into());
+                }
+                let row = adw::ActionRow::builder()
+                    .title(format!("{}  {}", c.glifo, c.nombre))
+                    .subtitle(detalles.join(" · "))
+                    .build();
+                let mut mk = format!(
+                    "<span foreground=\"{}\" weight=\"bold\"",
+                    glib::markup_escape_text(&c.color)
+                );
+                if let Some(bg) = &c.fondo {
+                    mk.push_str(&format!(" background=\"{}\"", glib::markup_escape_text(bg)));
+                }
+                mk.push_str(&format!("> {} </span>", glib::markup_escape_text(&c.glifo)));
+                let prev = gtk::Label::builder().use_markup(true).label(&mk).build();
+                row.add_prefix(&prev);
+
+                let btn_del = gtk::Button::builder()
+                    .icon_name("user-trash-symbolic")
+                    .tooltip_text("Eliminar estado")
+                    .valign(gtk::Align::Center)
+                    .css_classes(["flat"])
+                    .build();
+                {
+                    let (cfg, guardar, poblar_c) = (cfg.clone(), guardar.clone(), poblar_c.clone());
+                    btn_del.connect_clicked(move |_| {
+                        let nuevo = {
+                            let mut g = cfg.borrow_mut();
+                            if idx < g.casillas.len() {
+                                g.casillas.remove(idx);
+                            }
+                            g.clone()
+                        };
+                        guardar(nuevo);
+                        if let Some(cb) = poblar_c.borrow().as_ref() {
+                            cb();
+                        }
+                    });
+                }
+                row.add_suffix(&btn_del);
+                lista_cas.append(&row);
+            }
+        });
+        *poblar_cas.borrow_mut() = Some(f.clone());
+        f();
+    }
+
+    let exp_cas = adw::ExpanderRow::builder()
+        .title("Agregar o modificar casilla personalizada")
+        .subtitle("Elegí carácter, glifo, colores y estilo del texto")
+        .build();
+    let e_marca = adw::EntryRow::builder()
+        .title("Carácter (1 letra/símbolo, ej. b, l, ~)")
+        .build();
+    let e_nom = adw::EntryRow::builder()
+        .title("Nombre (ej. Marcador)")
+        .build();
+    let e_glifo = adw::EntryRow::builder()
+        .title("Glifo visible (ej. ★, ⚑, ◐)")
+        .build();
+    let e_col = adw::EntryRow::builder()
+        .title("Color de glifo (#rrggbb)")
+        .text("#ff8cc6")
+        .build();
+    let e_bg = adw::EntryRow::builder()
+        .title("Color de fondo (#rrggbb, opcional)")
+        .text("#2e1f2c")
+        .build();
+    let sw_tach = adw::SwitchRow::builder().title("Tachar texto").build();
+    let sw_neg = adw::SwitchRow::builder().title("Texto en negrita").build();
+    let sw_cur = adw::SwitchRow::builder().title("Texto en cursiva").build();
+    let sw_dim = adw::SwitchRow::builder().title("Atenuar texto").build();
+    let sw_bloq = adw::SwitchRow::builder()
+        .title("Bloquear clic accidental en Lectura")
+        .build();
+    let btn_save_cas = gtk::Button::builder()
+        .label("Guardar casilla")
+        .css_classes(["suggested-action"])
+        .margin_top(6)
+        .margin_bottom(6)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    {
+        let (cfg, guardar, poblar, dlg) = (
+            cfg.clone(),
+            guardar.clone(),
+            poblar_cas.clone(),
+            dialog.clone(),
+        );
+        let (e_marca, e_nom, e_glifo, e_col, e_bg, sw_tach, sw_neg, sw_cur, sw_dim, sw_bloq) = (
+            e_marca.clone(),
+            e_nom.clone(),
+            e_glifo.clone(),
+            e_col.clone(),
+            e_bg.clone(),
+            sw_tach.clone(),
+            sw_neg.clone(),
+            sw_cur.clone(),
+            sw_dim.clone(),
+            sw_bloq.clone(),
+        );
+        btn_save_cas.connect_clicked(move |_| {
+            let Some(ch) = e_marca.text().chars().next() else {
+                dlg.add_toast(adw::Toast::new("Indicá un carácter para la casilla"));
+                return;
+            };
+            let bg_txt = e_bg.text().trim().to_owned();
+            let nuevo = {
+                let mut g = cfg.borrow_mut();
+                g.upsert_casilla(EstiloCasilla {
+                    marca: ch,
+                    nombre: e_nom.text().trim().to_owned(),
+                    glifo: e_glifo.text().trim().to_owned(),
+                    color: e_col.text().trim().to_owned(),
+                    fondo: (!bg_txt.is_empty()).then_some(bg_txt),
+                    tachado: sw_tach.is_active(),
+                    negrita: sw_neg.is_active(),
+                    cursiva: sw_cur.is_active(),
+                    atenuar: sw_dim.is_active(),
+                    bloquear_clic: sw_bloq.is_active(),
+                });
+                g.clone()
+            };
+            guardar(nuevo);
+            e_marca.set_text("");
+            e_nom.set_text("");
+            e_glifo.set_text("");
+            if let Some(cb) = poblar.borrow().as_ref() {
+                cb();
+            }
+            dlg.add_toast(adw::Toast::new(&format!("Casilla [{ch}] guardada")));
+        });
+    }
+    exp_cas.add_row(&e_marca);
+    exp_cas.add_row(&e_nom);
+    exp_cas.add_row(&e_glifo);
+    exp_cas.add_row(&e_col);
+    exp_cas.add_row(&e_bg);
+    exp_cas.add_row(&sw_tach);
+    exp_cas.add_row(&sw_neg);
+    exp_cas.add_row(&sw_cur);
+    exp_cas.add_row(&sw_dim);
+    exp_cas.add_row(&sw_bloq);
+    exp_cas.add_row(&btn_save_cas);
+    g_cas.add(&exp_cas);
+
+    let row_reset_cas = adw::ActionRow::builder()
+        .title("Restablecer presets de casillas")
+        .subtitle("Vuelve a los 7 estados de fábrica (/, -, >, !, ?, *, i)")
+        .activatable(true)
+        .build();
+    row_reset_cas.add_suffix(&gtk::Image::from_icon_name("view-refresh-symbolic"));
+    {
+        let (cfg, guardar, poblar, dlg) = (
+            cfg.clone(),
+            guardar.clone(),
+            poblar_cas.clone(),
+            dialog.clone(),
+        );
+        row_reset_cas.connect_activated(move |_| {
+            let nuevo = {
+                let mut g = cfg.borrow_mut();
+                g.casillas = casillas_carpetas::presets_casillas();
+                g.clone()
+            };
+            guardar(nuevo);
+            if let Some(cb) = poblar.borrow().as_ref() {
+                cb();
+            }
+            dlg.add_toast(adw::Toast::new("Presets de casillas restablecidos"));
+        });
+    }
+    g_cas.add(&row_reset_cas);
+
+    // --- Grupo Carpetas coloreadas ---
+    let g_carp = adw::PreferencesGroup::builder()
+        .title("Carpetas coloreadas en el explorador")
+        .description(
+            "Complementa los íconos de 062 con fondo, texto y radio de borde en la barra lateral.",
+        )
+        .build();
+    let spin_radio = adw::SpinRow::builder()
+        .title("Radio de borde de carpetas (px)")
+        .adjustment(&gtk::Adjustment::new(
+            f64::from(cfg.borrow().radio_borde_carpetas),
+            0.0,
+            14.0,
+            1.0,
+            2.0,
+            0.0,
+        ))
+        .digits(0)
+        .numeric(true)
+        .build();
+    {
+        let (cfg, guardar) = (cfg.clone(), guardar.clone());
+        spin_radio.connect_value_notify(move |r| {
+            let n = r.value().round().clamp(0.0, 14.0) as u8;
+            let nuevo = {
+                let mut g = cfg.borrow_mut();
+                if g.radio_borde_carpetas == n {
+                    return;
+                }
+                g.radio_borde_carpetas = n;
+                g.clone()
+            };
+            guardar(nuevo);
+        });
+    }
+    let sw_ocultar_ic = adw::SwitchRow::builder()
+        .title("Ocultar ícono de carpetas en el explorador")
+        .active(cfg.borrow().ocultar_icono_carpeta)
+        .build();
+    {
+        let (cfg, guardar) = (cfg.clone(), guardar.clone());
+        sw_ocultar_ic.connect_active_notify(move |r| {
+            let on = r.is_active();
+            let nuevo = {
+                let mut g = cfg.borrow_mut();
+                if g.ocultar_icono_carpeta == on {
+                    return;
+                }
+                g.ocultar_icono_carpeta = on;
+                g.clone()
+            };
+            guardar(nuevo);
+        });
+    }
+    g_carp.add(&spin_radio);
+    g_carp.add(&sw_ocultar_ic);
+
+    let lista_carp = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    g_carp.add(&lista_carp);
+
+    let poblar_carp: RefSlot = Rc::new(RefCell::new(None));
+    {
+        let (cfg, guardar, lista_carp, poblar_c) = (
+            cfg.clone(),
+            guardar.clone(),
+            lista_carp.clone(),
+            poblar_carp.clone(),
+        );
+        let f: Rc<dyn Fn()> = Rc::new(move || {
+            while let Some(c) = lista_carp.first_child() {
+                lista_carp.remove(&c);
+            }
+            let items = cfg.borrow().carpetas.clone();
+            if items.is_empty() {
+                let vacio = adw::ActionRow::builder()
+                    .title("Sin carpetas coloreadas todavía")
+                    .subtitle("Agregá una carpeta abajo (ej. wiki o wiki/proyectos)")
+                    .build();
+                lista_carp.append(&vacio);
+                return;
+            }
+            for (idx, f_item) in items.into_iter().enumerate() {
+                let mut sub = Vec::new();
+                if let Some(fg) = &f_item.color_texto {
+                    sub.push(format!("texto {fg}"));
+                }
+                if let Some(bg) = &f_item.color_fondo {
+                    sub.push(format!("fondo {bg}"));
+                }
+                if f_item.heredar {
+                    sub.push("hereda a hijos".into());
+                }
+                let row = adw::ActionRow::builder()
+                    .title(&f_item.ruta)
+                    .subtitle(sub.join(" · "))
+                    .build();
+                let btn_del = gtk::Button::builder()
+                    .icon_name("user-trash-symbolic")
+                    .tooltip_text("Quitar color de carpeta")
+                    .valign(gtk::Align::Center)
+                    .css_classes(["flat"])
+                    .build();
+                {
+                    let (cfg, guardar, poblar_c) = (cfg.clone(), guardar.clone(), poblar_c.clone());
+                    btn_del.connect_clicked(move |_| {
+                        let nuevo = {
+                            let mut g = cfg.borrow_mut();
+                            if idx < g.carpetas.len() {
+                                g.carpetas.remove(idx);
+                            }
+                            g.clone()
+                        };
+                        guardar(nuevo);
+                        if let Some(cb) = poblar_c.borrow().as_ref() {
+                            cb();
+                        }
+                    });
+                }
+                row.add_suffix(&btn_del);
+                lista_carp.append(&row);
+            }
+        });
+        *poblar_carp.borrow_mut() = Some(f.clone());
+        f();
+    }
+
+    let exp_carp = adw::ExpanderRow::builder()
+        .title("Agregar o modificar carpeta coloreada")
+        .subtitle("Indicá la ruta relativa dentro de la bóveda y sus colores")
+        .build();
+    let e_ruta = adw::EntryRow::builder()
+        .title("Ruta de carpeta (ej. wiki, wiki/diario)")
+        .build();
+    let e_fg = adw::EntryRow::builder()
+        .title("Color de texto (#rrggbb, opcional)")
+        .text("#ffd2e6")
+        .build();
+    let e_cbg = adw::EntryRow::builder()
+        .title("Color de fondo (#rrggbb, opcional)")
+        .text("#362030")
+        .build();
+    let sw_her = adw::SwitchRow::builder()
+        .title("Aplicar también a subcarpetas y notas hijas")
+        .active(false)
+        .build();
+    let btn_save_carp = gtk::Button::builder()
+        .label("Guardar carpeta coloreada")
+        .css_classes(["suggested-action"])
+        .margin_top(6)
+        .margin_bottom(6)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    {
+        let (cfg, guardar, poblar, dlg) = (
+            cfg.clone(),
+            guardar.clone(),
+            poblar_carp.clone(),
+            dialog.clone(),
+        );
+        let (e_ruta, e_fg, e_cbg, sw_her) =
+            (e_ruta.clone(), e_fg.clone(), e_cbg.clone(), sw_her.clone());
+        btn_save_carp.connect_clicked(move |_| {
+            let ruta = casillas_carpetas::normalizar_ruta_carpeta(e_ruta.text().as_str());
+            if ruta.is_empty() {
+                dlg.add_toast(adw::Toast::new("Indicá la ruta de una carpeta"));
+                return;
+            }
+            let fg_s = e_fg.text().trim().to_owned();
+            let bg_s = e_cbg.text().trim().to_owned();
+            let nuevo = {
+                let mut g = cfg.borrow_mut();
+                g.upsert_carpeta(EstiloCarpeta {
+                    ruta: ruta.clone(),
+                    color_texto: (!fg_s.is_empty()).then_some(fg_s),
+                    color_fondo: (!bg_s.is_empty()).then_some(bg_s),
+                    heredar: sw_her.is_active(),
+                });
+                g.clone()
+            };
+            guardar(nuevo);
+            e_ruta.set_text("");
+            if let Some(cb) = poblar.borrow().as_ref() {
+                cb();
+            }
+            dlg.add_toast(adw::Toast::new(&format!("Carpeta «{ruta}» estilizada")));
+        });
+    }
+    exp_carp.add_row(&e_ruta);
+    exp_carp.add_row(&e_fg);
+    exp_carp.add_row(&e_cbg);
+    exp_carp.add_row(&sw_her);
+    exp_carp.add_row(&btn_save_carp);
+    g_carp.add(&exp_carp);
+
+    let row_gen_css = adw::ActionRow::builder()
+        .title("Generar snippet CSS (casillas-carpetas.css)")
+        .subtitle("Guarda y activa un snippet editable en .orbital/estilos/ con estos colores")
+        .activatable(true)
+        .build();
+    row_gen_css.add_suffix(&gtk::Image::from_icon_name("document-save-symbolic"));
+    {
+        let (cfg, r, ap, refr, dlg) = (
+            cfg.clone(),
+            root.clone(),
+            aplicar_estilo,
+            refrescar_snips,
+            dialog.clone(),
+        );
+        row_gen_css.connect_activated(move |_| {
+            let css = cfg.borrow().generar_css_snippet();
+            match orbital_vault::estilos::guardar_snippet(&r, "casillas-carpetas.css", &css) {
+                Ok(archivo) => {
+                    let a = archivo.clone();
+                    ap(&|c| {
+                        if !c.snippets_activos.iter().any(|x| x == &a) {
+                            c.snippets_activos.push(a.clone());
+                        }
+                    });
+                    if let Some(cb) = refr.borrow().as_ref() {
+                        cb();
+                    }
+                    dlg.add_toast(adw::Toast::new("Snippet casillas-carpetas.css generado"));
+                }
+                Err(e) => dlg.add_toast(adw::Toast::new(&format!("Error: {e}"))),
+            }
+        });
+    }
+    g_carp.add(&row_gen_css);
+
+    (g_cas, g_carp)
 }
 
 /// Grupo «Callouts personalizados» (078): alta, borrado e importar/exportar JSON compatible con

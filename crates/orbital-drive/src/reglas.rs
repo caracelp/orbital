@@ -30,6 +30,7 @@ pub const ORBITAL_COMPARTIDOS: &[&str] = &[
     "estilos.yaml",
     "fichas.yaml",
     "callouts.yaml",
+    "casillas-carpetas.yaml",
 ];
 
 /// Conexión de una bóveda.

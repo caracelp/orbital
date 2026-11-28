@@ -1026,7 +1026,9 @@ impl Reader {
         });
     }
 
-    /// Casilla de una tarea: un `CheckButton` que cambia un solo byte del texto fuente.
+    /// Casilla de una tarea: `CheckButton` para `[ ]`/`[x]` estándar o insignia personalizada
+    /// para estados de 1 carácter (`[/]`, `[-]`, `[!]`, `[?]`, …, 079), con clic derecho para
+    /// cambiar rápidamente de estado.
     pub(super) fn task(
         &self,
         s: &RenderState,
@@ -1034,31 +1036,7 @@ impl Reader {
         item: &orbital_vault::render::ListItem,
         task: orbital_vault::render::TaskMark,
     ) {
-        let check = gtk::CheckButton::builder()
-            .active(task.checked)
-            .valign(gtk::Align::Center)
-            .build();
-        if s.embedded.get() == 0 {
-            check.set_cursor_from_name(Some("pointer"));
-        }
-        // Una casilla de una nota incrustada no es de esta nota: no se marca desde acá.
-        if s.embedded.get() > 0 {
-            check.set_sensitive(false);
-            check.update_property(&[gtk::accessible::Property::Label(&format!(
-                "Tarea de otra nota: {}",
-                item.blocks
-                    .first()
-                    .map(|b| match &b.kind {
-                        BlockKind::Paragraph(p) => plain_text(p),
-                        _ => String::new(),
-                    })
-                    .unwrap_or_default()
-            ))]);
-            self.anchor(s, end, check.upcast());
-            s.buffer.insert(end, " ");
-            return;
-        }
-        let label = item
+        let label_txt = item
             .blocks
             .first()
             .map(|b| match &b.kind {
@@ -1066,20 +1044,186 @@ impl Reader {
                 _ => String::new(),
             })
             .unwrap_or_default();
-        check.update_property(&[gtk::accessible::Property::Label(&format!("Tarea: {label}"))]);
-        // Relativo al bloque: si se edita algo antes, el bloque se conserva y su base cambia.
+        let embedded = s.embedded.get() > 0;
         let rel = task.offset - s.block_start.get();
         let base = s.block_base.borrow().clone();
-        let weak = Rc::downgrade(&self.0);
-        check.connect_toggled(move |_| {
-            if let Some(i) = weak.upgrade()
-                && let Some(f) = i.on_toggle.borrow().as_ref()
-            {
-                f(base.get() + rel);
+        let estilo = self
+            .0
+            .config_casillas
+            .borrow()
+            .buscar_casilla(task.estado)
+            .cloned();
+        let es_estandar = matches!(task.estado, ' ' | 'x' | 'X') && estilo.is_none();
+
+        if es_estandar {
+            let check = gtk::CheckButton::builder()
+                .active(task.checked)
+                .valign(gtk::Align::Center)
+                .build();
+            if !embedded {
+                check.set_cursor_from_name(Some("pointer"));
             }
-        });
-        self.anchor(s, end, check.upcast());
+            if embedded {
+                check.set_sensitive(false);
+                check.update_property(&[gtk::accessible::Property::Label(&format!(
+                    "Tarea de otra nota: {label_txt}"
+                ))]);
+                self.anchor(s, end, check.upcast());
+                s.buffer.insert(end, " ");
+                return;
+            }
+            check.update_property(&[gtk::accessible::Property::Label(&format!(
+                "Tarea: {label_txt}"
+            ))]);
+            check.set_tooltip_text(Some("Clic para marcar; clic derecho para elegir estado"));
+            let weak = Rc::downgrade(&self.0);
+            let base_c = base.clone();
+            check.connect_toggled(move |_| {
+                if let Some(i) = weak.upgrade()
+                    && let Some(f) = i.on_toggle.borrow().as_ref()
+                {
+                    f(base_c.get() + rel);
+                }
+            });
+            self.conectar_menu_casilla(check.upcast_ref(), rel, base);
+            self.anchor(s, end, check.upcast());
+            s.buffer.insert(end, " ");
+            return;
+        }
+
+        // Casilla personalizada (079): insignia estilizada con glifo, color y fondo propios.
+        let (nombre, glifo, color, fondo, bloquear_clic) = match &estilo {
+            Some(e) => (
+                e.nombre.clone(),
+                e.glifo.clone(),
+                e.color.clone(),
+                e.fondo.clone(),
+                e.bloquear_clic,
+            ),
+            None => (
+                format!("Estado [{}]", task.estado),
+                task.estado.to_string(),
+                "#ff8cc6".to_owned(),
+                Some("#2d1f2a".to_owned()),
+                false,
+            ),
+        };
+        let mut markup = format!(
+            "<span foreground=\"{}\" weight=\"bold\"",
+            glib::markup_escape_text(&color)
+        );
+        if let Some(bg) = &fondo {
+            markup.push_str(&format!(" background=\"{}\"", glib::markup_escape_text(bg)));
+        }
+        markup.push_str(&format!("> {} </span>", glib::markup_escape_text(&glifo)));
+        let lbl = gtk::Label::builder()
+            .use_markup(true)
+            .label(&markup)
+            .build();
+        let btn = gtk::Button::builder()
+            .child(&lbl)
+            .valign(gtk::Align::Center)
+            .css_classes(["flat", "orbital-task-pill"])
+            .build();
+        btn.update_property(&[gtk::accessible::Property::Label(&format!(
+            "{nombre}: {label_txt}"
+        ))]);
+        if embedded {
+            btn.set_sensitive(false);
+        } else {
+            if !bloquear_clic {
+                btn.set_cursor_from_name(Some("pointer"));
+                btn.set_tooltip_text(Some(&format!(
+                    "{nombre} [{}] — clic para completar, clic derecho para cambiar estado",
+                    task.estado
+                )));
+                let weak = Rc::downgrade(&self.0);
+                let base_c = base.clone();
+                let siguiente = if matches!(task.estado, 'x' | 'X') {
+                    ' '
+                } else {
+                    'x'
+                };
+                btn.connect_clicked(move |_| {
+                    if let Some(i) = weak.upgrade()
+                        && let Some(f) = i.on_set_task.borrow().as_ref()
+                    {
+                        f(base_c.get() + rel, siguiente);
+                    }
+                });
+            } else {
+                btn.set_tooltip_text(Some(&format!(
+                    "{nombre} [{}] — bloqueada al clic; clic derecho para cambiar estado",
+                    task.estado
+                )));
+            }
+            self.conectar_menu_casilla(btn.upcast_ref(), rel, base);
+        }
+        self.anchor(s, end, btn.upcast());
         s.buffer.insert(end, " ");
+    }
+
+    /// Menú rápido por clic derecho sobre una casilla para elegir cualquier estado (079).
+    fn conectar_menu_casilla(&self, widget: &gtk::Widget, rel: usize, base: Rc<Cell<usize>>) {
+        let clic = gtk::GestureClick::builder()
+            .button(gtk::gdk::BUTTON_SECONDARY)
+            .build();
+        let weak = Rc::downgrade(&self.0);
+        let w_weak = widget.downgrade();
+        clic.connect_pressed(move |g, _, _, _| {
+            let (Some(i), Some(w)) = (weak.upgrade(), w_weak.upgrade()) else {
+                return;
+            };
+            g.set_state(gtk::EventSequenceState::Claimed);
+            let popover = gtk::Popover::new();
+            popover.add_css_class("menu");
+            let caja = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(2)
+                .margin_top(4)
+                .margin_bottom(4)
+                .margin_start(4)
+                .margin_end(4)
+                .build();
+            let mut opciones: Vec<(char, String)> = vec![
+                (' ', "☐  Pendiente  [ ]".into()),
+                ('x', "☑  Hecha  [x]".into()),
+            ];
+            for c in &i.config_casillas.borrow().casillas {
+                if !matches!(c.marca, ' ' | 'x' | 'X') {
+                    opciones.push((c.marca, format!("{}  {}  [{}]", c.glifo, c.nombre, c.marca)));
+                }
+            }
+            for (ch, texto) in opciones {
+                let b = gtk::Button::builder()
+                    .label(&texto)
+                    .css_classes(["flat"])
+                    .build();
+                if let Some(child) = b.child().and_downcast::<gtk::Label>() {
+                    child.set_xalign(0.0);
+                }
+                let weak_i = Rc::downgrade(&i);
+                let base_c = base.clone();
+                let pop = popover.clone();
+                b.connect_clicked(move |_| {
+                    pop.popdown();
+                    if let Some(inner) = weak_i.upgrade()
+                        && let Some(f) = inner.on_set_task.borrow().as_ref()
+                    {
+                        f(base_c.get() + rel, ch);
+                    }
+                });
+                caja.append(&b);
+            }
+            popover.set_child(Some(&caja));
+            popover.set_parent(&w);
+            popover.connect_closed(|p| {
+                let p = p.clone();
+                glib::idle_add_local_once(move || p.unparent());
+            });
+            popover.popup();
+        });
+        widget.add_controller(clic);
     }
 
     /// Callout (caja de aviso con tipo): el texto deja el lugar (márgenes, rellenos y un renglón bajo
@@ -2025,6 +2169,26 @@ impl Reader {
             }
             let mut desde: Option<gtk::TextMark> = None;
             if let Some(task) = item.task {
+                if let Some(est) = self
+                    .0
+                    .config_casillas
+                    .borrow()
+                    .buscar_casilla(task.estado)
+                    .cloned()
+                {
+                    if est.tachado {
+                        tags_linea.extend(table.lookup("strike"));
+                    }
+                    if est.negrita {
+                        tags_linea.extend(table.lookup("strong"));
+                    }
+                    if est.cursiva {
+                        tags_linea.extend(table.lookup("emph"));
+                    }
+                    if est.atenuar {
+                        tags_linea.extend(table.lookup("dim"));
+                    }
+                }
                 self.task(s, end, item, task);
             } else {
                 let refs: Vec<&gtk::TextTag> = tags.iter().collect();

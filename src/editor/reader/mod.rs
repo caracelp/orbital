@@ -72,6 +72,7 @@ const WINDOW_CHARS: i32 = 6000;
 const ATTACH_BATCH: usize = 8;
 
 type ToggleFn = Box<dyn Fn(usize)>;
+type SetTaskFn = Box<dyn Fn(usize, char)>;
 type LinkFn = Box<dyn Fn(&str)>;
 type IsMissingFn = Rc<dyn Fn(&str) -> bool>;
 type RenderedFn = Box<dyn Fn()>;
@@ -165,6 +166,7 @@ struct Inner {
     pending_resaltar: Cell<Option<usize>>,
     attach_scheduled: Cell<bool>,
     on_toggle: RefCell<Option<ToggleFn>>,
+    on_set_task: RefCell<Option<SetTaskFn>>,
     on_link: RefCell<Option<LinkFn>>,
     is_missing: RefCell<Option<IsMissingFn>>,
     on_rendered: RefCell<Option<RenderedFn>>,
@@ -223,6 +225,8 @@ struct Inner {
     esquemas_ficha: RefCell<Vec<orbital_vault::fichas::EsquemaFicha>>,
     /// Tipos de callout personalizados de `.orbital/callouts.yaml` (078).
     config_callouts: RefCell<orbital_vault::callouts::ConfigCallouts>,
+    /// Casillas de tarea personalizadas de `.orbital/casillas-carpetas.yaml` (079).
+    config_casillas: RefCell<orbital_vault::casillas_carpetas::ConfigCasillasCarpetas>,
     /// Texto copiable por cada enlace `orbital-copiar-callout:` (078).
     callout_copias: RefCell<HashMap<String, String>>,
     /// Tramo/bloque Blur o Bone actualmente revelado temporalmente por hover (074).
@@ -290,6 +294,7 @@ impl Reader {
             pending_resaltar: Cell::new(None),
             attach_scheduled: Cell::new(false),
             on_toggle: RefCell::new(None),
+            on_set_task: RefCell::new(None),
             on_link: RefCell::new(None),
             is_missing: RefCell::new(None),
             on_rendered: RefCell::new(None),
@@ -321,6 +326,9 @@ impl Reader {
             spoiler_copias: RefCell::new(HashMap::new()),
             esquemas_ficha: RefCell::new(orbital_vault::fichas::esquemas_predeterminados()),
             config_callouts: RefCell::new(orbital_vault::callouts::ConfigCallouts::default()),
+            config_casillas: RefCell::new(
+                orbital_vault::casillas_carpetas::ConfigCasillasCarpetas::default(),
+            ),
             callout_copias: RefCell::new(HashMap::new()),
             hover_ofuscado: RefCell::new(None),
         }));
@@ -418,6 +426,14 @@ impl Reader {
         *self.0.config_callouts.borrow_mut() = cfg;
     }
 
+    /// Actualiza las casillas de tarea personalizadas de `.orbital/casillas-carpetas.yaml` (079).
+    pub fn set_config_casillas(
+        &self,
+        cfg: orbital_vault::casillas_carpetas::ConfigCasillasCarpetas,
+    ) {
+        *self.0.config_casillas.borrow_mut() = cfg;
+    }
+
     /// Pliega (`true`) o despliega (`false`) todos los callouts plegables visibles en la nota (078).
     /// Devuelve la cantidad de callouts afectados.
     pub fn plegar_todos_callouts(&self, plegar: bool) -> usize {
@@ -462,6 +478,11 @@ impl Reader {
     /// Al marcar o desmarcar una casilla: el byte de la casilla en el texto fuente.
     pub fn set_on_toggle(&self, f: impl Fn(usize) + 'static) {
         *self.0.on_toggle.borrow_mut() = Some(Box::new(f));
+    }
+
+    /// Al cambiar una casilla a cualquier carácter de estado (079).
+    pub fn set_on_set_task(&self, f: impl Fn(usize, char) + 'static) {
+        *self.0.on_set_task.borrow_mut() = Some(Box::new(f));
     }
 
     /// Al hacer clic en un enlace.

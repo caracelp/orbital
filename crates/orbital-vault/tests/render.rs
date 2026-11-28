@@ -196,6 +196,30 @@ fn lists_and_tasks() {
 }
 
 #[test]
+fn casillas_personalizadas_y_cambio_de_estado() {
+    let md =
+        "- [/] En progreso\n- [-] Cancelada\n- [!] Importante\n- [enlace](https://ejemplo.com)\n";
+    let d = render_markdown(md);
+    let BlockKind::List { items, .. } = &d.blocks[0].kind else {
+        panic!("esperaba lista");
+    };
+    assert_eq!(items.len(), 4);
+    let t0 = items[0].task.expect("casilla /");
+    assert_eq!(t0.estado, '/');
+    assert!(!t0.checked);
+    let t1 = items[1].task.expect("casilla -");
+    assert_eq!(t1.estado, '-');
+    let t2 = items[2].task.expect("casilla !");
+    assert_eq!(t2.estado, '!');
+    assert!(items[3].task.is_none(), "un enlace no es una casilla");
+
+    let cambiado = orbital_vault::render::set_task_state(md, t0.offset, 'x').unwrap();
+    assert!(cambiado.starts_with("- [x] En progreso"));
+    let vuelto = orbital_vault::render::set_task_state(&cambiado, t0.offset, '?').unwrap();
+    assert!(vuelto.starts_with("- [?] En progreso"));
+}
+
+#[test]
 fn quotes_and_callouts() {
     let b = doc();
     assert!(matches!(&b[4].kind, BlockKind::Quote(_)));

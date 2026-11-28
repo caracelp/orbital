@@ -215,6 +215,8 @@ struct Inner {
     /// Plantillas avanzadas (066): `.orbital/plantillas.yaml` (carpeta + reglas por carpeta).
     plantillas: RefCell<Option<orbital_vault::PlantillasSnapshot>>,
     plantillas_sesion: Cell<u64>,
+    /// Casillas de tarea personalizadas y carpetas coloreadas (079).
+    casillas_carpetas: RefCell<orbital_vault::casillas_carpetas::ConfigCasillasCarpetas>,
 }
 
 /// Ventana de Orbital.
@@ -467,6 +469,9 @@ impl Window {
             iconos_sesion: Cell::new(0),
             plantillas: RefCell::new(None),
             plantillas_sesion: Cell::new(0),
+            casillas_carpetas: RefCell::new(
+                orbital_vault::casillas_carpetas::ConfigCasillasCarpetas::default(),
+            ),
         }));
         crate::medir_arranque::marca("Window::new: Inner");
         conexiones::conectar(&this, app);

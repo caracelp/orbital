@@ -58,7 +58,11 @@ table.orbital-sheet th{background:#f2edf4;font-weight:700}\
 .orbital-callout{margin:0.85em 0;border-left:4px solid var(--callout-color,#4d9bff);border-radius:6px;\
 background:color-mix(in srgb,var(--callout-color,#4d9bff) 10%,#ffffff);padding:0.55em 0.9em}\
 .orbital-callout-title{font-weight:700;color:var(--callout-color,#2563eb);margin-bottom:0.35em;cursor:pointer}\
-.orbital-callout-body>:first-child{margin-top:0}.orbital-callout-body>:last-child{margin-bottom:0}";
+.orbital-callout-body>:first-child{margin-top:0}.orbital-callout-body>:last-child{margin-bottom:0}\
+.orbital-task-badge{display:inline-block;min-width:1.25em;text-align:center;font-weight:700;\
+border-radius:4px;padding:0 0.25em;margin-right:0.35em;font-size:0.88em;vertical-align:middle}\
+.orbital-task-strike{text-decoration:line-through;opacity:0.65}\
+.orbital-task-bold{font-weight:700}.orbital-task-italic{font-style:italic}.orbital-task-dim{opacity:0.65}";
 
 /// Título de la página: el título de la nota (frontmatter) o el nombre del archivo.
 fn titulo(texto: &str, defecto: &str) -> String {
@@ -283,7 +287,58 @@ fn fragmento_html(cuerpo: &str, medios: &Medios) -> String {
             ),
         ),
     );
-    body
+    aplicar_casillas_personalizadas_html(body)
+}
+
+/// Convierte ítems de lista `<li>[<c>] texto</li>` con estados de 1 carácter (079) en insignias
+/// HTML estilizadas usando los presets de casillas.
+fn aplicar_casillas_personalizadas_html(html: String) -> String {
+    let presets = orbital_vault::casillas_carpetas::presets_casillas();
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html.as_str();
+    while let Some(pos) = rest.find("<li>[") {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + 5..];
+        let mut chars = after.chars();
+        if let Some(ch) = chars.next()
+            && !ch.is_control()
+            && !matches!(ch, '[' | ']' | ' ' | 'x' | 'X')
+            && let Some(tail) = chars.as_str().strip_prefix("] ")
+            && let Some(est) = presets.iter().find(|c| c.marca == ch)
+        {
+            let mut li_cls = Vec::new();
+            if est.tachado {
+                li_cls.push("orbital-task-strike");
+            }
+            if est.negrita {
+                li_cls.push("orbital-task-bold");
+            }
+            if est.cursiva {
+                li_cls.push("orbital-task-italic");
+            }
+            if est.atenuar {
+                li_cls.push("orbital-task-dim");
+            }
+            let bg = est.fondo.as_deref().unwrap_or("#eef2f7");
+            let glifo = orbital_formulas::html::escapar_atributo(&est.glifo);
+            let ch_esc = orbital_formulas::html::escapar_atributo(&ch.to_string());
+            if li_cls.is_empty() {
+                out.push_str("<li>");
+            } else {
+                out.push_str(&format!("<li class=\"{}\">", li_cls.join(" ")));
+            }
+            out.push_str(&format!(
+                "<span class=\"orbital-task-badge\" data-task=\"{ch_esc}\" style=\"color:{};background:{bg}\">{glifo}</span>",
+                est.color
+            ));
+            rest = tail;
+            continue;
+        }
+        out.push_str("<li>[");
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Los medios (057): un párrafo que es solo `![[clip.mp3]]` y las imágenes `![](clip.mp4)` que
@@ -1264,5 +1319,16 @@ mod tests {
         assert!(out.contains("--callout-color:#ff8cc6"), "{out}");
         assert!(out.contains("data-callout-metadata=\"rpg\""), "{out}");
         assert!(out.contains("<strong>interno</strong>"), "{out}");
+    }
+
+    #[test]
+    fn exporta_casillas_personalizadas() {
+        let md = "- [/] En progreso\n- [-] Cancelada\n- [!] Urgente\n";
+        let out = html_md(md, "tareas.md");
+        assert!(out.contains("data-task=\"/\""), "{out}");
+        assert!(out.contains("data-task=\"-\""), "{out}");
+        assert!(out.contains("orbital-task-strike"), "{out}");
+        assert!(out.contains("data-task=\"!\""), "{out}");
+        assert!(out.contains("orbital-task-bold"), "{out}");
     }
 }
