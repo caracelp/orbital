@@ -280,6 +280,45 @@ impl Reader {
             .underline(pango::Underline::Single)
             .underline_rgba(&crate::style::STYLE_HINT.rgba(0.9))
             .build());
+        // Bloques ` ```poema ` y ` ```letra ` en Lectura (020a): 8 colores WCAG AA de familias de rima.
+        for (idx, color) in crate::style::RIMA_COLORES.iter().enumerate() {
+            add(gtk::TextTag::builder()
+                .name(format!("rima-{idx}"))
+                .background_rgba(&color.rgba(0.18))
+                .foreground(color.hex())
+                .build());
+        }
+        add(gtk::TextTag::builder()
+            .name("lirica-cab")
+            .weight(700)
+            .scale(0.88)
+            .foreground(crate::style::ACCENT_TEXT.hex())
+            .paragraph_background("#1c1920")
+            .pixels_above_lines(10)
+            .pixels_below_lines(4)
+            .build());
+        add(gtk::TextTag::builder()
+            .name("lirica-cuerpo")
+            .paragraph_background("#1c1920")
+            .pixels_below_lines(2)
+            .build());
+        add(gtk::TextTag::builder()
+            .name("lirica-seccion")
+            .weight(700)
+            .foreground(crate::style::ACCENT_TEXT.hex())
+            .paragraph_background("#1c1920")
+            .pixels_above_lines(6)
+            .build());
+        add(gtk::TextTag::builder()
+            .name("lirica-meta")
+            .scale(0.84)
+            .foreground(crate::style::MUTED_FG.hex())
+            .build());
+        add(gtk::TextTag::builder()
+            .name("lirica-aviso")
+            .scale(0.84)
+            .foreground(crate::style::SYNTAX_WARN.hex())
+            .build());
     }
 
     /// Etiqueta de sangría: se recalcula con el margen de la columna.

@@ -16,6 +16,7 @@ use std::rc::Rc;
 use crate::editor::right_sidebar::RightSidebar;
 use crate::galeria_lateral::GaleriaLateral;
 use crate::grafo::{GrafoDatos, VistaGrafo};
+use crate::poesia_panel::PanelPoesia;
 
 /// Datos de «Metadatos de la nota».
 pub struct Metadatos {
@@ -29,6 +30,7 @@ pub struct Metadatos {
 type ModoFn = Box<dyn Fn(&str)>;
 type AbrirFn = Box<dyn Fn(&str)>;
 type CrearGaleriaFn = Box<dyn Fn(&GaleriaLateral)>;
+type CrearPoesiaFn = Box<dyn Fn(&PanelPoesia)>;
 
 struct Inner {
     root: gtk::Box,
@@ -47,6 +49,10 @@ struct Inner {
     galeria: RefCell<Option<GaleriaLateral>>,
     al_crear_galeria: RefCell<Option<CrearGaleriaFn>>,
     boton_galeria: gtk::ToggleButton,
+    /// Panel de Poesía y Rap (020a), creado recién al abrirlo por primera vez.
+    poesia: RefCell<Option<PanelPoesia>>,
+    al_crear_poesia: RefCell<Option<CrearPoesiaFn>>,
+    boton_poesia: gtk::ToggleButton,
 }
 
 #[derive(Clone)]
@@ -105,14 +111,17 @@ impl PanelDerecho {
         let b_ctx = crate::iconos::boton_alternable("red", "Contexto");
         let b_graf = crate::iconos::boton_alternable("estrella", "Grafo de conexiones");
         let b_gal = crate::iconos::boton_alternable("tipo-imagen", "Galería de la nota");
+        let b_poe = crate::iconos::boton_alternable("lirica", "Poesía y Rap");
         b_ctx.set_group(Some(&b_prop));
         b_graf.set_group(Some(&b_prop));
         b_gal.set_group(Some(&b_prop));
+        b_poe.set_group(Some(&b_prop));
         b_prop.set_active(true);
         cabecera.append(&b_prop);
         cabecera.append(&b_ctx);
         cabecera.append(&b_graf);
         cabecera.append(&b_gal);
+        cabecera.append(&b_poe);
 
         // Propiedades: metadatos y etiquetas.
         let valores: [gtk::Label; 4] = std::array::from_fn(|_| {
@@ -255,6 +264,9 @@ impl PanelDerecho {
             galeria: RefCell::new(None),
             al_crear_galeria: RefCell::new(None),
             boton_galeria: b_gal.clone(),
+            poesia: RefCell::new(None),
+            al_crear_poesia: RefCell::new(None),
+            boton_poesia: b_poe.clone(),
         }));
         for (idx, b) in this.0.botones_saltos.iter().enumerate() {
             let n_saltos = (idx + 1) as u8;
@@ -274,6 +286,7 @@ impl PanelDerecho {
             (b_ctx, "contexto"),
             (b_graf, "grafo"),
             (b_gal, "galeria"),
+            (b_poe, "lirica"),
         ] {
             let weak = Rc::downgrade(&this.0);
             b.connect_toggled(move |b| {
@@ -286,6 +299,14 @@ impl PanelDerecho {
                         *i.galeria.borrow_mut() = Some(g.clone());
                         if let Some(f) = i.al_crear_galeria.borrow().as_ref() {
                             f(&g);
+                        }
+                    }
+                    if modo == "lirica" && i.poesia.borrow().is_none() {
+                        let p = PanelPoesia::new();
+                        i.stack.add_named(p.widget(), Some("lirica"));
+                        *i.poesia.borrow_mut() = Some(p.clone());
+                        if let Some(f) = i.al_crear_poesia.borrow().as_ref() {
+                            f(&p);
                         }
                     }
                     let pagina = {
@@ -333,6 +354,21 @@ impl PanelDerecho {
         self.0.boton_galeria.set_active(true);
     }
 
+    /// El panel de Poesía y Rap (020a), si ya se abrió alguna vez.
+    pub fn poesia(&self) -> Option<PanelPoesia> {
+        self.0.poesia.borrow().clone()
+    }
+
+    /// Conecta la inicialización perezosa del panel de Poesía y Rap (020a).
+    pub fn connect_poesia(&self, f: impl Fn(&PanelPoesia) + 'static) {
+        *self.0.al_crear_poesia.borrow_mut() = Some(Box::new(f));
+    }
+
+    /// Muestra el modo «Poesía y Rap» en la barra derecha.
+    pub fn mostrar_poesia(&self) {
+        self.0.boton_poesia.set_active(true);
+    }
+
     /// Modo a la vista: `propiedades`, `contexto`, `grafo` o `galeria`.
     pub fn modo(&self) -> String {
         self.0
@@ -357,7 +393,7 @@ impl PanelDerecho {
     /// Elige un modo como lo haría la usuaria (para las pruebas y capturas).
     #[cfg(test)]
     pub fn set_modo(&self, modo: &str) {
-        let indice = ["propiedades", "contexto", "grafo", "galeria"]
+        let indice = ["propiedades", "contexto", "grafo", "galeria", "lirica"]
             .iter()
             .position(|m| *m == modo);
         let mut hijo = self.0.root.first_child().and_then(|c| c.first_child());

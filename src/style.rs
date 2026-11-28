@@ -112,6 +112,18 @@ pub const SPELL_ERROR: Rgb = Rgb(0xff, 0x6b, 0x8b);
 pub const SYNTAX_WARN: Rgb = Rgb(0xf5, 0xb8, 0x41);
 pub const STYLE_HINT: Rgb = Rgb(0x74, 0xc0, 0xfc);
 
+// Familias de rima para poesía y rap (020a, 8 tonos con contraste WCAG AA ≥ 4,5:1 sobre fondo oscuro)
+pub const RIMA_COLORES: [Rgb; 8] = [
+    ACCENT_TEXT,           // rosa Orbital (#ff8cc6)
+    Rgb(0x74, 0xc0, 0xfc), // azul cielo
+    Rgb(0x69, 0xdb, 0x7c), // verde menta
+    Rgb(0xff, 0xd4, 0x3b), // amarillo oro
+    Rgb(0xff, 0xa9, 0x4d), // naranja cálido
+    Rgb(0xb1, 0x97, 0xfc), // violeta lavanda
+    Rgb(0x53, 0xdf, 0xdd), // cian brillante
+    Rgb(0xff, 0x6b, 0x8b), // coral intenso
+];
+
 // Paleta de formato
 #[allow(dead_code)]
 pub const FORMAT_ROSA: Rgb = ACCENT_TEXT;
@@ -633,6 +645,16 @@ mod tests {
             for bg in [WINDOW_BG, VIEW_BG] {
                 let r = contrast_ratio(fg, bg);
                 assert!(r >= 4.5, "ortografía {fg:?} sobre {bg:?}: {r:.2} < 4.5");
+            }
+        }
+    }
+
+    #[test]
+    fn rima_colors_meet_wcag_aa() {
+        for fg in RIMA_COLORES {
+            for bg in [WINDOW_BG, VIEW_BG] {
+                let r = contrast_ratio(fg, bg);
+                assert!(r >= 4.5, "rima {fg:?} sobre {bg:?}: {r:.2} < 4.5");
             }
         }
     }

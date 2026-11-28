@@ -84,6 +84,8 @@ impl Editor {
         self.enter(v);
         self.limpiar_ortografia();
         self.programar_ortografia(ortografia::DELAY_CARGA);
+        self.limpiar_poesia();
+        self.programar_poesia(poesia::DELAY_CARGA);
         if i.find_bar.is_search_mode() {
             let query = i.find_bar.search_text();
             self.find_search(&query);
@@ -209,6 +211,7 @@ impl Editor {
         self.0.ficha_panel.limpiar();
         self.reiniciar_plegado();
         self.limpiar_ortografia();
+        self.limpiar_poesia();
         *self.0.session.borrow_mut() = None;
     }
 
@@ -247,6 +250,7 @@ impl Editor {
         self.emit(&Status::Pending);
         self.schedule(AUTOSAVE);
         self.programar_ortografia(ortografia::DELAY_EDICION);
+        self.programar_poesia(poesia::DELAY_EDICION);
         if i.mode.get() != View::Codigo {
             let generation = i.render_generation.get() + 1;
             i.render_generation.set(generation);

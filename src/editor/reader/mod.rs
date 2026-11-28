@@ -779,6 +779,7 @@ mod galeria;
 mod generado;
 mod graficos;
 mod plegado;
+mod poesia;
 mod puntero;
 mod resaltar;
 #[cfg(test)]

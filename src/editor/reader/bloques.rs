@@ -142,6 +142,13 @@ impl Reader {
             BlockKind::Code { lang, text } if lang == "mermaid" => {
                 self.diagrama(s, end, text, &base)
             }
+            BlockKind::Code { lang, text }
+                if orbital_poesia::ModoLirico::desde_lenguaje(lang).is_some() =>
+            {
+                let modo = orbital_poesia::ModoLirico::desde_lenguaje(lang)
+                    .unwrap_or(orbital_poesia::ModoLirico::Poema);
+                self.render_lirica(s, end, modo, text, &base);
+            }
             BlockKind::Code { lang, text } if lang.eq_ignore_ascii_case("col") => {
                 if let Some(g) = orbital_vault::columnas::desde_codeblock(text) {
                     self.render_columnas(s, end, &g);

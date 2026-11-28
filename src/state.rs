@@ -63,6 +63,10 @@ pub struct AppState {
     pub spellcheck_in_reader: bool,
     /// Idiomas activos para Hunspell (018; vacío = autodetección).
     pub spellcheck_languages: Vec<String>,
+    /// Desactiva el resaltado de rimas en vivo dentro de ` ```poema ` / ` ```letra ` en Código (020a).
+    pub disable_lyric_highlight: bool,
+    /// Desactiva el seseo/yeísmo rioplatense en el análisis de rimas (020a; activo por defecto).
+    pub disable_lyric_seseo: bool,
     /// Valores por defecto de la tabla de contenidos (035): los toma un ` ```toc ` que no
     /// escribe esa opción.
     pub toc: orbital_vault::toc::TocDefaults,
@@ -208,6 +212,17 @@ impl AppState {
                 .collect(),
             _ => Vec::new(),
         };
+        let disable_lyric_highlight =
+            find(&entries, "lyric_highlight").is_some_and(|e| match &e.value {
+                PropValue::Bool(b) => !*b,
+                PropValue::Text(s) => s == "false",
+                _ => false,
+            });
+        let disable_lyric_seseo = find(&entries, "lyric_seseo").is_some_and(|e| match &e.value {
+            PropValue::Bool(b) => !*b,
+            PropValue::Text(s) => s == "false",
+            _ => false,
+        });
         let toc = toc_from(&entries);
         let indice = indice_from(&entries);
         let text_colors = match find(&entries, "text_colors").map(|e| &e.value) {
@@ -245,6 +260,8 @@ impl AppState {
             disable_syntax_check,
             spellcheck_in_reader,
             spellcheck_languages,
+            disable_lyric_highlight,
+            disable_lyric_seseo,
             toc,
             indice,
             text_colors,
@@ -386,6 +403,12 @@ impl AppState {
                         .collect(),
                 ),
             ));
+        }
+        if self.disable_lyric_highlight {
+            entries.push(("lyric_highlight", PropValue::Bool(false)));
+        }
+        if self.disable_lyric_seseo {
+            entries.push(("lyric_seseo", PropValue::Bool(false)));
         }
         toc_entries(&self.toc, &mut entries);
         indice_entries(&self.indice, &mut entries);

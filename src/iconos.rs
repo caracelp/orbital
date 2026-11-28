@@ -97,6 +97,11 @@ pub(crate) const TRAZOS: &[(&str, &str)] = &[
         "M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01",
     ),
     ("reloj", "M12 4a8 8 0 1 0 8 8 8 8 0 0 0-8-8zm0 4v4l2.5 2.5"),
+    // Poesía y rap (020a): corchea / verso.
+    (
+        "lirica",
+        "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0zM21 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0z",
+    ),
     // Callouts de la vista formateada.
     ("callout-lapiz", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"),
     (

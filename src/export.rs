@@ -62,7 +62,21 @@ background:color-mix(in srgb,var(--callout-color,#4d9bff) 10%,#ffffff);padding:0
 .orbital-task-badge{display:inline-block;min-width:1.25em;text-align:center;font-weight:700;\
 border-radius:4px;padding:0 0.25em;margin-right:0.35em;font-size:0.88em;vertical-align:middle}\
 .orbital-task-strike{text-decoration:line-through;opacity:0.65}\
-.orbital-task-bold{font-weight:700}.orbital-task-italic{font-style:italic}.orbital-task-dim{opacity:0.65}";
+.orbital-task-bold{font-weight:700}.orbital-task-italic{font-style:italic}.orbital-task-dim{opacity:0.65}\
+.orbital-lirica{margin:1em 0;border-left:4px solid #ff8cc6;border-radius:6px;background:#faf7fb;padding:0.7em 1em}\
+.orbital-lirica-cab{font-weight:700;font-size:0.86em;color:#b8467c;margin-bottom:0.45em}\
+.orbital-lirica-sec{font-weight:700;color:#b8467c;margin:0.55em 0 0.2em}\
+.orbital-lirica-verso{margin:0.12em 0;line-height:1.55}\
+.orbital-lirica-meta{color:#6a6672;font-size:0.82em;margin-left:0.65em}\
+.orbital-lirica-pie{margin-top:0.55em;font-size:0.82em;color:#6a6672}\
+.orbital-rima-0{background:#ffd6ea;border-radius:3px;padding:0 2px}\
+.orbital-rima-1{background:#d4ecff;border-radius:3px;padding:0 2px}\
+.orbital-rima-2{background:#d3f7da;border-radius:3px;padding:0 2px}\
+.orbital-rima-3{background:#fff0b3;border-radius:3px;padding:0 2px}\
+.orbital-rima-4{background:#ffe0bf;border-radius:3px;padding:0 2px}\
+.orbital-rima-5{background:#e5dbff;border-radius:3px;padding:0 2px}\
+.orbital-rima-6{background:#cff7f6;border-radius:3px;padding:0 2px}\
+.orbital-rima-7{background:#ffd6df;border-radius:3px;padding:0 2px}";
 
 /// Título de la página: el título de la nota (frontmatter) o el nombre del archivo.
 fn titulo(texto: &str, defecto: &str) -> String {
@@ -113,6 +127,95 @@ fn es_generado(lang: &str) -> bool {
         lang,
         "indice" | "toc" | "table-of-contents" | "tabla-de-contenidos"
     )
+}
+
+/// Exporta un bloque ` ```poema ` o ` ```letra ` como HTML estático con rimas y métricas (020a).
+fn lirica_html(modo: orbital_poesia::ModoLirico, cuerpo: &str) -> String {
+    use orbital_formulas::html::escapar_atributo as esc;
+    let a = orbital_poesia::analizar_bloque(cuerpo, modo, crate::editor::poesia::config_actual());
+    let mut out = String::from("<section class=\"orbital-lirica\">\n");
+    let cab = match modo {
+        orbital_poesia::ModoLirico::Poema => {
+            let mut h = format!("{} · {}", modo.etiqueta(), a.forma_general);
+            if !a.esquema_completo.is_empty() {
+                h.push_str(&format!(" · {}", a.esquema_completo));
+            }
+            h
+        }
+        orbital_poesia::ModoLirico::Letra => format!(
+            "{} · {} · Densidad de rima {:.0} % · Multi máx. {} síl.",
+            modo.etiqueta(),
+            a.forma_general,
+            a.rap.densidad_rima_pct,
+            a.rap.multi_mas_larga
+        ),
+    };
+    out.push_str(&format!(
+        "<div class=\"orbital-lirica-cab\">{}</div>\n",
+        esc(&cab)
+    ));
+    for l in &a.lineas {
+        if let Some(sec) = &l.seccion {
+            out.push_str(&format!(
+                "<div class=\"orbital-lirica-sec\">[{}]</div>\n",
+                esc(sec)
+            ));
+            continue;
+        }
+        if l.texto.trim().is_empty() {
+            out.push_str("<br>\n");
+            continue;
+        }
+        out.push_str("<div class=\"orbital-lirica-verso\">");
+        let mut cursor = 0usize;
+        for t in &l.tramos_rima {
+            let ini = t.rango.start.min(l.texto.len());
+            let fin = t.rango.end.min(l.texto.len());
+            if ini > cursor && l.texto.is_char_boundary(cursor) && l.texto.is_char_boundary(ini) {
+                out.push_str(&esc(&l.texto[cursor..ini]));
+            }
+            if ini < fin && l.texto.is_char_boundary(ini) && l.texto.is_char_boundary(fin) {
+                out.push_str(&format!(
+                    "<mark class=\"orbital-rima-{}\">{}</mark>",
+                    t.familia % 8,
+                    esc(&l.texto[ini..fin])
+                ));
+                cursor = fin;
+            }
+        }
+        if cursor < l.texto.len() && l.texto.is_char_boundary(cursor) {
+            out.push_str(&esc(&l.texto[cursor..]));
+        }
+        if let Some(m) = &l.metrica {
+            let mut badge = format!("· {}", m.silabas_metricas);
+            if modo == orbital_poesia::ModoLirico::Poema
+                && !l.letra_rima.is_empty()
+                && l.letra_rima != "-"
+            {
+                badge.push(' ');
+                badge.push_str(&l.letra_rima);
+            }
+            out.push_str(&format!(
+                "<span class=\"orbital-lirica-meta\">{}</span>",
+                esc(&badge)
+            ));
+        }
+        out.push_str("</div>\n");
+    }
+    if !a.recursos.is_empty() {
+        let mut nombres: Vec<&'static str> = Vec::new();
+        for r in &a.recursos {
+            if !nombres.contains(&r.tipo.nombre()) {
+                nombres.push(r.tipo.nombre());
+            }
+        }
+        out.push_str(&format!(
+            "<div class=\"orbital-lirica-pie\">Recursos: {}</div>\n",
+            esc(&nombres.join(" · "))
+        ));
+    }
+    out.push_str("</section>\n");
+    out
 }
 
 /// Exporta un bloque de cita `> [!tipo]` / `> [!tipo|meta]` como callout HTML estilizado (078).
@@ -364,7 +467,22 @@ fn con_medios<'a>(
     let mut col_block: Option<String> = None;
     // Un bloque `ad-<tipo>` de callout/admonition (078).
     let mut ad_block: Option<(String, String)> = None;
+    // Un bloque `poema` / `letra` (020a).
+    let mut lirica_block: Option<(orbital_poesia::ModoLirico, String)> = None;
     eventos.filter_map(move |(ev, rango)| {
+        if let Some((_, texto)) = &mut lirica_block {
+            return match ev {
+                Event::Text(t) => {
+                    texto.push_str(&t);
+                    None
+                }
+                Event::End(TagEnd::CodeBlock) => {
+                    let (modo, texto) = lirica_block.take()?;
+                    Some((Event::Html(lirica_html(modo, &texto).into()), rango))
+                }
+                _ => None,
+            };
+        }
         if let Some((_, texto)) = &mut ad_block {
             return match ev {
                 Event::Text(t) => {
@@ -519,6 +637,10 @@ fn con_medios<'a>(
         }
         if let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) = &ev {
             let lang = info.split_whitespace().next().unwrap_or("");
+            if let Some(modo) = orbital_poesia::ModoLirico::desde_lenguaje(lang) {
+                lirica_block = Some((modo, String::new()));
+                return None;
+            }
             if let Some(ad_tipo) = orbital_vault::callouts::tipo_admonition(lang) {
                 ad_block = Some((ad_tipo.to_owned(), String::new()));
                 return None;
