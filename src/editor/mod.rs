@@ -1090,6 +1090,27 @@ impl Editor {
         self.0.reader.alternar_spoilers()
     }
 
+    /// Inserta un bloque de columnas (`> [!col]` con `>> [!col-md]`) en el cursor (077).
+    pub fn insertar_columnas(&self, cantidad: usize) {
+        if self.0.format.get() != Format::Md {
+            return;
+        }
+        let n = cantidad.clamp(2, 4);
+        let mut texto = String::from("> [!col]\n");
+        for i in 1..=n {
+            texto.push_str(&format!(">> [!col-md]\n>> Columna {i}\n"));
+            if i < n {
+                texto.push_str(">\n");
+            }
+        }
+        texto.push('\n');
+        let buf = &self.0.buffer;
+        let mut cursor = buf.iter_at_mark(&buf.get_insert());
+        buf.begin_user_action();
+        buf.insert(&mut cursor, &texto);
+        buf.end_user_action();
+    }
+
     /// Salta al ítem hermano anterior o siguiente con la misma sangría en Código (075).
     pub fn saltar_hermano_lista(&self, arriba: bool) -> bool {
         if self.0.format.get() != Format::Md {

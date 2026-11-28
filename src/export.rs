@@ -51,7 +51,10 @@ border-radius:10px;background:var(--ficha-fondo,#f8f8fa);color:var(--ficha-texto
 .orbital-bone:hover{background:transparent;color:inherit}\
 .orbital-ofuscado-bloque{margin:0.75em 0;white-space:pre-wrap;padding:0.5em 0.75em;border-radius:6px}\
 table.orbital-sheet{border-collapse:collapse;margin:0.85em 0;width:100%}\
-table.orbital-sheet th{background:#f2edf4;font-weight:700}";
+table.orbital-sheet th{background:#f2edf4;font-weight:700}\
+.orbital-columnas{margin:0.85em 0;display:flex;flex-direction:column;gap:0.75em}\
+.orbital-columnas-fila{display:flex;flex-wrap:wrap;gap:0.75em;align-items:stretch}\
+.orbital-columna{min-width:0;box-sizing:border-box;border:1px solid #e2e2e8;border-radius:8px;padding:0.65em 0.85em}";
 
 /// Título de la página: el título de la nota (frontmatter) o el nombre del archivo.
 fn titulo(texto: &str, defecto: &str) -> String {
@@ -264,7 +267,30 @@ fn con_medios<'a>(
     let mut ofuscado: Option<(orbital_vault::spoilers::ModoOfuscado, String)> = None;
     // Un bloque `sheet` de tabla extendida (076).
     let mut sheet: Option<String> = None;
+    // Un bloque `col` de columnas (077).
+    let mut col_block: Option<String> = None;
     eventos.filter_map(move |(ev, rango)| {
+        if let Some(texto) = &mut col_block {
+            return match ev {
+                Event::Text(t) => {
+                    texto.push_str(&t);
+                    None
+                }
+                Event::End(TagEnd::CodeBlock) => {
+                    let texto = col_block.take()?;
+                    let html = orbital_vault::columnas::desde_codeblock(&texto)
+                        .map(|g| orbital_vault::columnas::columnas_a_html(&g))
+                        .unwrap_or_else(|| {
+                            format!(
+                                "<pre><code class=\"language-col\">{}</code></pre>",
+                                orbital_formulas::html::escapar_atributo(&texto)
+                            )
+                        });
+                    Some((Event::Html((html + "\n").into()), rango))
+                }
+                _ => None,
+            };
+        }
         if let Some(texto) = &mut sheet {
             return match ev {
                 Event::Text(t) => {
@@ -370,6 +396,10 @@ fn con_medios<'a>(
         }
         if let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) = &ev {
             let lang = info.split_whitespace().next().unwrap_or("");
+            if lang.eq_ignore_ascii_case("col") {
+                col_block = Some(String::new());
+                return None;
+            }
             if lang.eq_ignore_ascii_case("sheet") {
                 sheet = Some(String::new());
                 return None;
@@ -403,6 +433,10 @@ fn con_medios<'a>(
                 medio_de_parrafo(&cuerpo[rango.clone()], medios)
                     .or_else(|| parrafo_con_medios(&cuerpo[rango.clone()], medios)),
                 TagEnd::Paragraph,
+            ),
+            Event::Start(Tag::BlockQuote(_)) => (
+                orbital_vault::columnas::exportar_callout_col_si_aplica(&cuerpo[rango.clone()]),
+                TagEnd::BlockQuote(None),
             ),
             Event::Start(Tag::Table(_)) => (
                 orbital_vault::hojas::exportar_tabla_md_si_extendida(&cuerpo[rango.clone()]),
