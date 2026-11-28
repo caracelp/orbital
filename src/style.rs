@@ -240,7 +240,10 @@ fn css() -> String {
          .orbital-ficha-tab { min-height: 24px; padding: 2px 8px; font-size: 0.82em; border-radius: 6px; }\n\
          .orbital-ficha-link { padding: 0; min-height: 0; color: var(--link-fg); font-weight: 500; }\n\
          .orbital-ficha-link:hover { text-decoration: underline; }\n\
-         .orbital-ficha-plegada { margin: 12px 12px 0 0; }\n",
+         .orbital-ficha-plegada { margin: 12px 12px 0 0; }\n\
+         .orbital-sheet { background: var(--card-bg-color); border: 1px solid alpha(currentColor, 0.16); border-radius: 8px; padding: 2px; }\n\
+         .orbital-sheet-celda { padding: 6px 10px; border: 1px solid alpha(currentColor, 0.08); }\n\
+         .orbital-sheet-cab { background: alpha(var(--accent-color), 0.14); font-weight: 700; }\n",
     );
     out.push_str(&props_css());
     out.push_str(&v13_css());
