@@ -53,6 +53,7 @@ mod numeros;
 #[path = "numeros_tests.rs"]
 mod numeros_tests;
 pub mod outliner;
+pub mod pegar_url;
 mod plegado;
 pub(crate) mod posicion;
 pub mod props;
@@ -526,10 +527,38 @@ impl Editor {
         let key_ctrl = gtk::EventControllerKey::new();
         key_ctrl.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&this.0);
-        key_ctrl.connect_key_pressed(move |_, keyval, _keycode, _state| {
+        key_ctrl.connect_key_pressed(move |_, keyval, _keycode, state| {
             let Some(i) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
+            // Pegado inteligente de URL/wikilink sobre selección con Ctrl+V (072).
+            let mods = state
+                & (gtk::gdk::ModifierType::CONTROL_MASK
+                    | gtk::gdk::ModifierType::SHIFT_MASK
+                    | gtk::gdk::ModifierType::ALT_MASK);
+            if mods == gtk::gdk::ModifierType::CONTROL_MASK
+                && matches!(keyval, gtk::gdk::Key::v | gtk::gdk::Key::V)
+                && i.format.get() == Format::Md
+                && pegar_url::activo()
+                && (i.buffer.has_selection()
+                    || pegar_url::modo_sin_seleccion() != pegar_url::ModoSinSeleccion::Nada)
+                && i.view.clipboard().formats().contain_mime_type("text/plain")
+            {
+                let view = i.view.clone();
+                let buf = i.buffer.clone();
+                glib::spawn_future_local(async move {
+                    if let Ok(Some(txt)) = view.clipboard().read_text_future().await {
+                        let modo = pegar_url::modo_sin_seleccion();
+                        if !pegar_url::aplicar_en_buffer(&buf, txt.as_str(), modo, false) {
+                            buf.begin_user_action();
+                            buf.delete_selection(true, true);
+                            buf.insert_at_cursor(txt.as_str());
+                            buf.end_user_action();
+                        }
+                    }
+                });
+                return glib::Propagation::Stop;
+            }
             if i.completion.is_visible() {
                 match keyval {
                     gtk::gdk::Key::Up => {
@@ -1048,6 +1077,26 @@ impl Editor {
     /// Muestra u oculta todos los spoilers de la vista Lectura/Dividida (067).
     pub fn alternar_spoilers(&self) -> bool {
         self.0.reader.alternar_spoilers()
+    }
+
+    /// Pega la URL (o texto sobre URL) del portapapeles como enlace Markdown/wikilink (072).
+    pub fn pegar_url_en_seleccion(&self) {
+        if self.0.format.get() != Format::Md {
+            return;
+        }
+        let view = self.0.view.clone();
+        let buf = self.0.buffer.clone();
+        glib::spawn_future_local(async move {
+            if let Ok(Some(txt)) = view.clipboard().read_text_future().await {
+                let modo = pegar_url::modo_sin_seleccion();
+                if !pegar_url::aplicar_en_buffer(&buf, txt.as_str(), modo, true) {
+                    buf.begin_user_action();
+                    buf.delete_selection(true, true);
+                    buf.insert_at_cursor(txt.as_str());
+                    buf.end_user_action();
+                }
+            }
+        });
     }
 
     /// Actualiza la configuración de esquemas de fichas wiki de la bóveda (071).
