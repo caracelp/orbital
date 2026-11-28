@@ -231,6 +231,8 @@ struct Inner {
     callout_copias: RefCell<HashMap<String, String>>,
     /// Tramo/bloque Blur o Bone actualmente revelado temporalmente por hover (074).
     hover_ofuscado: RefCell<Option<String>>,
+    /// Rangos `(inicio_char, fin_char, tooltip)` de avisos de ortografía/sintaxis en Lectura (018).
+    ortografia_avisos: RefCell<Vec<(i32, i32, String)>>,
 }
 
 #[derive(Clone)]
@@ -331,6 +333,7 @@ impl Reader {
             ),
             callout_copias: RefCell::new(HashMap::new()),
             hover_ofuscado: RefCell::new(None),
+            ortografia_avisos: RefCell::new(Vec::new()),
         }));
         this.create_tags();
         // Tooltip de notas al pie (012, US1): si el mouse está sobre una referencia, muestra
@@ -377,6 +380,16 @@ impl Reader {
                         tooltip.set_text(Some(contenido));
                         return true;
                     }
+                }
+                let off = inicio.offset();
+                if let Some((_, _, tip)) = i
+                    .ortografia_avisos
+                    .borrow()
+                    .iter()
+                    .find(|(a, b, _)| off >= *a && off < *b)
+                {
+                    tooltip.set_text(Some(tip));
+                    return true;
                 }
                 false
             });
@@ -475,6 +488,80 @@ impl Reader {
         b.remove_tag_by_name("find-current", &b.start_iter(), &b.end_iter());
     }
 
+    /// Quita los subrayados de ortografía y sintaxis de la vista Lectura (018).
+    pub fn limpiar_ortografia(&self) {
+        if self.0.ortografia_avisos.borrow().is_empty() {
+            return;
+        }
+        self.0.ortografia_avisos.borrow_mut().clear();
+        let b = self.buffer();
+        let (a, z) = b.bounds();
+        for name in ["ortografia-error", "sintaxis-aviso", "estilo-aviso"] {
+            b.remove_tag_by_name(name, &a, &z);
+        }
+    }
+
+    /// Proyecta los avisos de ortografía y sintaxis sobre los bloques visibles de Lectura (018).
+    /// Solo se llama cuando la opción de Lectura está activada explícitamente.
+    pub fn aplicar_ortografia(&self, avisos: &[super::ortografia::AvisoLector]) {
+        self.limpiar_ortografia();
+        if avisos.is_empty() {
+            return;
+        }
+        let blocks = self.0.blocks.borrow();
+        if blocks.is_empty() {
+            return;
+        }
+        let buf = self.buffer();
+        let mut cursor_por_bloque: HashMap<usize, usize> = HashMap::new();
+        let mut guardados = Vec::new();
+
+        for aviso in avisos {
+            if aviso.texto.is_empty() {
+                continue;
+            }
+            let idx = blocks
+                .partition_point(|b| b.base.get() <= aviso.fuente_inicio)
+                .saturating_sub(1);
+            let Some(b) = blocks.get(idx) else {
+                continue;
+            };
+            if b.firma.oculto || matches!(b.fuente.kind, BlockKind::Code { .. }) {
+                continue;
+            }
+            let start_it = buf.iter_at_mark(&b.mark);
+            let end_it = blocks
+                .get(idx + 1)
+                .map_or_else(|| buf.end_iter(), |n| buf.iter_at_mark(&n.mark));
+            let bloque_txt = buf.text(&start_it, &end_it, true);
+            let s = bloque_txt.as_str();
+            let desde = *cursor_por_bloque.get(&idx).unwrap_or(&0);
+            let encontrado = s
+                .get(desde..)
+                .and_then(|sub| sub.find(&aviso.texto).map(|p| desde + p))
+                .or_else(|| s.find(&aviso.texto));
+            let Some(pos_byte) = encontrado else {
+                continue;
+            };
+            let fin_byte = pos_byte + aviso.texto.len();
+            cursor_por_bloque.insert(idx, fin_byte);
+
+            let base_char = start_it.offset();
+            let ini_char = base_char + s[..pos_byte].chars().count() as i32;
+            let fin_char = ini_char + aviso.texto.chars().count() as i32;
+            let a = buf.iter_at_offset(ini_char);
+            let z = buf.iter_at_offset(fin_char);
+            let tag = match aviso.tipo {
+                orbital_ortografia::TipoDiagnostico::Ortografia => "ortografia-error",
+                orbital_ortografia::TipoDiagnostico::Sintaxis => "sintaxis-aviso",
+                orbital_ortografia::TipoDiagnostico::Estilo => "estilo-aviso",
+            };
+            buf.apply_tag_by_name(tag, &a, &z);
+            guardados.push((ini_char, fin_char, aviso.tooltip.clone()));
+        }
+        *self.0.ortografia_avisos.borrow_mut() = guardados;
+    }
+
     /// Al marcar o desmarcar una casilla: el byte de la casilla en el texto fuente.
     pub fn set_on_toggle(&self, f: impl Fn(usize) + 'static) {
         *self.0.on_toggle.borrow_mut() = Some(Box::new(f));
@@ -509,6 +596,7 @@ impl Reader {
         i.clave_de.borrow_mut().clear();
         i.callout_copias.borrow_mut().clear();
         *i.hover_ofuscado.borrow_mut() = None;
+        i.ortografia_avisos.borrow_mut().clear();
         i.hay_formulas.set(false);
         let table = self.buffer().tag_table();
         for b in i.blocks.borrow_mut().drain(..) {

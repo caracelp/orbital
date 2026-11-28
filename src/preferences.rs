@@ -30,6 +30,7 @@ pub fn show(
         .build();
     let on_lectura: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(on_lectura);
     page.add(&editor_group(persist, on_lectura.clone()));
+    page.add(&ortografia_group(persist, &dialog, on_lectura.clone()));
     page.add(&toc_group(persist, on_lectura.clone()));
     page.add(&indice_group(persist, on_lectura.clone()));
     let group = adw::PreferencesGroup::builder()
@@ -361,6 +362,350 @@ fn editor_group(persist: bool, on_lectura: std::rc::Rc<dyn Fn()>) -> adw::Prefer
     });
     group.add(&bb_fmt);
     group
+}
+
+/// Grupo «Ortografía y sintaxis» (018): Hunspell multilingüe, heurísticas offline, Lectura
+/// opcional (apagada por defecto) y diccionario personal por usuario.
+fn ortografia_group(
+    persist: bool,
+    parent: &adw::PreferencesDialog,
+    on_cambio: std::rc::Rc<dyn Fn()>,
+) -> adw::PreferencesGroup {
+    use crate::editor::ortografia;
+
+    let group = adw::PreferencesGroup::builder()
+        .title("Ortografía y sintaxis")
+        .description("Valen para todas las bóvedas. El diccionario personal se guarda por usuario.")
+        .build();
+
+    let orto_row = adw::SwitchRow::builder()
+        .title("Revisión ortográfica (Hunspell)")
+        .subtitle("Subraya palabras desconocidas en Código usando uno o varios idiomas a la vez")
+        .active(ortografia::ortografia_activa())
+        .build();
+    {
+        let on_c = on_cambio.clone();
+        orto_row.connect_active_notify(move |row| {
+            let on = row.is_active();
+            if on == ortografia::ortografia_activa() {
+                return;
+            }
+            ortografia::set_ortografia_activa(on);
+            on_c();
+            if persist {
+                glib::spawn_future_local(async move {
+                    let _ = gio::spawn_blocking(move || {
+                        let mut s = crate::state::AppState::load();
+                        s.disable_spellcheck = !on;
+                        s.save()
+                    })
+                    .await;
+                });
+            }
+        });
+    }
+    group.add(&orto_row);
+
+    let sint_row = adw::SwitchRow::builder()
+        .title("Revisión de sintaxis y gramática")
+        .subtitle(
+            "Detecta palabras repetidas, espacios, mayúsculas, signos sin cerrar y errores gramaticales sin conexión",
+        )
+        .active(ortografia::sintaxis_activa())
+        .build();
+    {
+        let on_c = on_cambio.clone();
+        sint_row.connect_active_notify(move |row| {
+            let on = row.is_active();
+            if on == ortografia::sintaxis_activa() {
+                return;
+            }
+            ortografia::set_sintaxis_activa(on);
+            on_c();
+            if persist {
+                glib::spawn_future_local(async move {
+                    let _ = gio::spawn_blocking(move || {
+                        let mut s = crate::state::AppState::load();
+                        s.disable_syntax_check = !on;
+                        s.save()
+                    })
+                    .await;
+                });
+            }
+        });
+    }
+    group.add(&sint_row);
+
+    let lect_row = adw::SwitchRow::builder()
+        .title("Subrayar avisos en la vista Lectura")
+        .subtitle(
+            "Apagado por defecto para mantener la lectura limpia; activalo cuando revises una nota",
+        )
+        .active(ortografia::lectura_activa())
+        .build();
+    {
+        let on_c = on_cambio.clone();
+        lect_row.connect_active_notify(move |row| {
+            let on = row.is_active();
+            if on == ortografia::lectura_activa() {
+                return;
+            }
+            ortografia::set_lectura_activa(on);
+            on_c();
+            if persist {
+                glib::spawn_future_local(async move {
+                    let _ = gio::spawn_blocking(move || {
+                        let mut s = crate::state::AppState::load();
+                        s.spellcheck_in_reader = on;
+                        s.save()
+                    })
+                    .await;
+                });
+            }
+        });
+    }
+    group.add(&lect_row);
+
+    // Idiomas Hunspell (multilingüe simultáneo).
+    let disponibles = ortografia::disponibles();
+    let hunspell_ok = ortografia::hunspell_disponible();
+    if !hunspell_ok || disponibles.is_empty() {
+        let detalle = if !hunspell_ok {
+            "No se encontró libhunspell en el sistema; la revisión de sintaxis sigue activa."
+        } else {
+            "No se encontraron diccionarios Hunspell (.dic/.aff). Instalá por ejemplo hunspell-es_ar, hunspell-es_any o hunspell-en_us, o copiá archivos .dic/.aff en ~/.config/orbital/diccionarios/"
+        };
+        let aviso = adw::ActionRow::builder()
+            .title("Idiomas de ortografía")
+            .subtitle(detalle)
+            .build();
+        group.add(&aviso);
+    } else {
+        let activos_inicial = ortografia::idiomas_efectivos(&disponibles);
+        let resumen = if activos_inicial.is_empty() {
+            "Ninguno seleccionado".to_owned()
+        } else {
+            activos_inicial.join(", ")
+        };
+        let exp = adw::ExpanderRow::builder()
+            .title("Idiomas activos (multilingüe)")
+            .subtitle(&resumen)
+            .build();
+        let seleccion = std::rc::Rc::new(std::cell::RefCell::new(activos_inicial));
+        for idioma in &disponibles {
+            let norm = orbital_ortografia::normalizar_codigo(&idioma.codigo);
+            let prendido = seleccion
+                .borrow()
+                .iter()
+                .any(|c| orbital_ortografia::normalizar_codigo(c) == norm);
+            let sw = adw::SwitchRow::builder()
+                .title(&idioma.nombre)
+                .subtitle(&idioma.codigo)
+                .active(prendido)
+                .build();
+            let codigo = idioma.codigo.clone();
+            let sel = seleccion.clone();
+            let exp_ref = exp.clone();
+            let on_c = on_cambio.clone();
+            sw.connect_active_notify(move |row| {
+                let on = row.is_active();
+                let norm = orbital_ortografia::normalizar_codigo(&codigo);
+                let lista = {
+                    let mut s = sel.borrow_mut();
+                    s.retain(|c| orbital_ortografia::normalizar_codigo(c) != norm);
+                    if on {
+                        s.push(codigo.clone());
+                    }
+                    s.clone()
+                };
+                exp_ref.set_subtitle(&if lista.is_empty() {
+                    "Ninguno seleccionado".to_owned()
+                } else {
+                    lista.join(", ")
+                });
+                ortografia::set_idiomas_configurados(lista.clone());
+                on_c();
+                if persist {
+                    glib::spawn_future_local(async move {
+                        let _ = gio::spawn_blocking(move || {
+                            let mut st = crate::state::AppState::load();
+                            st.spellcheck_languages = lista;
+                            st.save()
+                        })
+                        .await;
+                    });
+                }
+            });
+            exp.add_row(&sw);
+        }
+        group.add(&exp);
+    }
+
+    // Diccionario personal por usuario.
+    let cant = ortografia::palabras_personales().len();
+    let dic_row = adw::ActionRow::builder()
+        .title("Diccionario personal")
+        .subtitle(format!(
+            "{cant} {} guardadas para tu usuario",
+            if cant == 1 { "palabra" } else { "palabras" }
+        ))
+        .build();
+    let btn_dic = gtk::Button::builder()
+        .label("Administrar…")
+        .valign(gtk::Align::Center)
+        .build();
+    {
+        let parent_ref = parent.clone();
+        let dic_row_ref = dic_row.clone();
+        let on_c = on_cambio.clone();
+        btn_dic.connect_clicked(move |_| {
+            mostrar_dialogo_diccionario_personal(&parent_ref, &dic_row_ref, on_c.clone());
+        });
+    }
+    dic_row.add_suffix(&btn_dic);
+    group.add(&dic_row);
+
+    group
+}
+
+fn mostrar_dialogo_diccionario_personal(
+    parent: &adw::PreferencesDialog,
+    resumen_row: &adw::ActionRow,
+    on_cambio: std::rc::Rc<dyn Fn()>,
+) {
+    use crate::editor::ortografia;
+
+    let dlg = adw::Dialog::builder()
+        .title("Diccionario personal")
+        .content_width(420)
+        .content_height(480)
+        .build();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+
+    let caja = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(12)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(16)
+        .margin_end(16)
+        .build();
+
+    let fila_nueva = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .build();
+    let entrada = gtk::Entry::builder()
+        .placeholder_text("Agregar palabra al diccionario…")
+        .hexpand(true)
+        .build();
+    entrada.update_property(&[gtk::accessible::Property::Label(
+        "Nueva palabra para el diccionario personal",
+    )]);
+    let btn_add = gtk::Button::builder()
+        .label("Agregar")
+        .css_classes(["suggested-action"])
+        .build();
+    fila_nueva.append(&entrada);
+    fila_nueva.append(&btn_add);
+    caja.append(&fila_nueva);
+
+    let lista = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    let scroller = gtk::ScrolledWindow::builder()
+        .vexpand(true)
+        .child(&lista)
+        .build();
+    caja.append(&scroller);
+    toolbar.set_content(Some(&caja));
+    dlg.set_child(Some(&toolbar));
+
+    let repoblar: std::rc::Rc<dyn Fn()> = {
+        let lista = lista.clone();
+        let resumen_row = resumen_row.clone();
+        let on_c = on_cambio.clone();
+        std::rc::Rc::new(move || {
+            while let Some(child) = lista.first_child() {
+                lista.remove(&child);
+            }
+            let palabras = ortografia::palabras_personales();
+            let n = palabras.len();
+            resumen_row.set_subtitle(&format!(
+                "{n} {} guardadas para tu usuario",
+                if n == 1 { "palabra" } else { "palabras" }
+            ));
+            if palabras.is_empty() {
+                let vacia = adw::ActionRow::builder()
+                    .title("Todavía no agregaste palabras")
+                    .subtitle("Las palabras que agregues se comparten entre todas tus bóvedas")
+                    .build();
+                lista.append(&vacia);
+                return;
+            }
+            for palabra in palabras {
+                let row = adw::ActionRow::builder().title(&palabra).build();
+                let quitar = gtk::Button::builder()
+                    .icon_name("user-trash-symbolic")
+                    .css_classes(["flat"])
+                    .valign(gtk::Align::Center)
+                    .tooltip_text("Quitar del diccionario")
+                    .build();
+                quitar.update_property(&[gtk::accessible::Property::Label(&format!(
+                    "Quitar {palabra} del diccionario personal"
+                ))]);
+                let p_del = palabra.clone();
+                let lista_ref = lista.clone();
+                let row_ref = row.clone();
+                let resumen_ref = resumen_row.clone();
+                let on_c_del = on_c.clone();
+                quitar.connect_clicked(move |_| {
+                    if ortografia::quitar_palabra_personal(&p_del).is_ok() {
+                        lista_ref.remove(&row_ref);
+                        let restantes = ortografia::palabras_personales().len();
+                        resumen_ref.set_subtitle(&format!(
+                            "{restantes} {} guardadas para tu usuario",
+                            if restantes == 1 {
+                                "palabra"
+                            } else {
+                                "palabras"
+                            }
+                        ));
+                        on_c_del();
+                    }
+                });
+                row.add_suffix(&quitar);
+                lista.append(&row);
+            }
+        })
+    };
+    repoblar();
+
+    let agregar_fn = {
+        let entrada = entrada.clone();
+        let repoblar = repoblar.clone();
+        let on_c = on_cambio.clone();
+        move || {
+            let p = entrada.text().trim().to_owned();
+            if p.is_empty() {
+                return;
+            }
+            if ortografia::agregar_palabra_personal(&p).is_ok() {
+                entrada.set_text("");
+                repoblar();
+                on_c();
+            }
+        }
+    };
+    {
+        let f = agregar_fn.clone();
+        btn_add.connect_clicked(move |_| f());
+    }
+    entrada.connect_activate(move |_| agregar_fn());
+
+    dlg.present(Some(parent));
 }
 
 /// Grupo «Tabla de contenidos» (035): los valores que toma un ` ```toc ` que no escribe esa

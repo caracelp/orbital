@@ -235,16 +235,31 @@ impl Editor {
         self.0.reader.set_iconos_locales(svgs);
     }
 
-    /// Actualiza claves de frontmatter, vocabulario y diccionarios para autocompletado (069).
+    /// Actualiza claves de frontmatter, vocabulario y diccionarios para autocompletado (069) y
+    /// alimenta los términos conocidos de la bóveda para el corrector ortográfico (018).
     pub fn set_complementos(
         &self,
         frontmatter: std::collections::HashMap<String, Vec<String>>,
         vocabulario: Vec<String>,
         diccionarios: Vec<orbital_vault::complementos::EntradaDiccionario>,
     ) {
+        {
+            let mut terminos = self.0.ortografia_terminos_boveda.borrow_mut();
+            terminos.clear();
+            for entrada in &diccionarios {
+                for palabra in entrada.valor.split_whitespace() {
+                    let limpia = palabra.trim_matches(|c: char| !c.is_alphabetic());
+                    if !limpia.is_empty() {
+                        terminos.insert(limpia.to_owned());
+                        terminos.insert(limpia.to_lowercase());
+                    }
+                }
+            }
+        }
         self.0
             .completion
             .set_complementos(frontmatter, vocabulario, diccionarios);
+        self.reanalizar_ortografia();
     }
 
     /// Los tipos de relación usados en la bóveda (049), para el autocompletado de Conexiones.

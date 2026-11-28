@@ -310,6 +310,11 @@ impl Window {
         editor::reader::set_revelar_ofuscado_hover(!state.disable_blur_hover);
         editor::reader::set_vinetas_jerarquicas(!state.disable_better_bullets);
         editor::reader::set_formato_vinetas(!state.disable_bullet_formatting);
+        // Corrector ortográfico y sintaxis (018): solo preferencias en memoria (0 ms al arranque).
+        editor::ortografia::set_ortografia_activa(!state.disable_spellcheck);
+        editor::ortografia::set_sintaxis_activa(!state.disable_syntax_check);
+        editor::ortografia::set_lectura_activa(state.spellcheck_in_reader);
+        editor::ortografia::set_idiomas_configurados(state.spellcheck_languages.clone());
         // Valores por defecto de la tabla de contenidos (035).
         editor::reader::set_toc_defaults(state.toc.clone());
         // Y los del índice por etiqueta (036).

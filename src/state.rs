@@ -55,6 +55,14 @@ pub struct AppState {
     pub disable_better_bullets: bool,
     /// Desactiva formato contextual en listas (`Nota:`, `Término | Def`, `!`, años) (075).
     pub disable_bullet_formatting: bool,
+    /// Desactiva la revisión ortográfica con Hunspell (018; por defecto activa en Código).
+    pub disable_spellcheck: bool,
+    /// Desactiva las heurísticas offline de sintaxis y gramática (018; por defecto activas).
+    pub disable_syntax_check: bool,
+    /// Activa subrayados de ortografía/sintaxis también en la vista Lectura (018; apagada por defecto).
+    pub spellcheck_in_reader: bool,
+    /// Idiomas activos para Hunspell (018; vacío = autodetección).
+    pub spellcheck_languages: Vec<String>,
     /// Valores por defecto de la tabla de contenidos (035): los toma un ` ```toc ` que no
     /// escribe esa opción.
     pub toc: orbital_vault::toc::TocDefaults,
@@ -176,6 +184,30 @@ impl AppState {
                 PropValue::Text(s) => s == "false",
                 _ => false,
             });
+        let disable_spellcheck = find(&entries, "spellcheck").is_some_and(|e| match &e.value {
+            PropValue::Bool(b) => !*b,
+            PropValue::Text(s) => s == "false",
+            _ => false,
+        });
+        let disable_syntax_check = find(&entries, "syntax_check").is_some_and(|e| match &e.value {
+            PropValue::Bool(b) => !*b,
+            PropValue::Text(s) => s == "false",
+            _ => false,
+        });
+        let spellcheck_in_reader =
+            find(&entries, "spellcheck_reader").is_some_and(|e| match &e.value {
+                PropValue::Bool(b) => *b,
+                PropValue::Text(s) => s == "true",
+                _ => false,
+            });
+        let spellcheck_languages = match find(&entries, "spellcheck_languages").map(|e| &e.value) {
+            Some(PropValue::List(items)) => items
+                .iter()
+                .filter_map(PropValue::as_text)
+                .map(str::to_owned)
+                .collect(),
+            _ => Vec::new(),
+        };
         let toc = toc_from(&entries);
         let indice = indice_from(&entries);
         let text_colors = match find(&entries, "text_colors").map(|e| &e.value) {
@@ -209,6 +241,10 @@ impl AppState {
             disable_blur_hover,
             disable_better_bullets,
             disable_bullet_formatting,
+            disable_spellcheck,
+            disable_syntax_check,
+            spellcheck_in_reader,
+            spellcheck_languages,
             toc,
             indice,
             text_colors,
@@ -329,6 +365,27 @@ impl AppState {
         }
         if self.disable_bullet_formatting {
             entries.push(("bullet_formatting", PropValue::Bool(false)));
+        }
+        if self.disable_spellcheck {
+            entries.push(("spellcheck", PropValue::Bool(false)));
+        }
+        if self.disable_syntax_check {
+            entries.push(("syntax_check", PropValue::Bool(false)));
+        }
+        if self.spellcheck_in_reader {
+            entries.push(("spellcheck_reader", PropValue::Bool(true)));
+        }
+        if !self.spellcheck_languages.is_empty() {
+            entries.push((
+                "spellcheck_languages",
+                PropValue::List(
+                    self.spellcheck_languages
+                        .iter()
+                        .cloned()
+                        .map(PropValue::Text)
+                        .collect(),
+                ),
+            ));
         }
         toc_entries(&self.toc, &mut entries);
         indice_entries(&self.indice, &mut entries);
@@ -623,6 +680,33 @@ mod tests {
         let loaded = AppState::load_from(&file);
         assert_eq!(loaded.recent_notes_for(v1), s.recent_notes_for(v1));
         assert_eq!(loaded.recent_notes_for(v2), s.recent_notes_for(v2));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ortografia_state_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("orbital-orto-state-{}", std::process::id()));
+        let file = dir.join("estado.yaml");
+        let defecto = AppState::default();
+        defecto.save_to(&file).unwrap();
+        let raw = fs::read_to_string(&file).unwrap();
+        assert!(!raw.contains("spellcheck"));
+        assert!(!raw.contains("syntax_check"));
+        let cargado = AppState::load_from(&file);
+        assert!(!cargado.disable_spellcheck);
+        assert!(!cargado.disable_syntax_check);
+        assert!(!cargado.spellcheck_in_reader);
+        assert!(cargado.spellcheck_languages.is_empty());
+
+        let custom = AppState {
+            disable_spellcheck: true,
+            disable_syntax_check: true,
+            spellcheck_in_reader: true,
+            spellcheck_languages: vec!["es_AR".into(), "en_US".into()],
+            ..AppState::default()
+        };
+        custom.save_to(&file).unwrap();
+        assert_eq!(AppState::load_from(&file), custom);
         let _ = fs::remove_dir_all(dir);
     }
 }

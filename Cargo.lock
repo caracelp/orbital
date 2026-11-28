@@ -1272,6 +1272,7 @@ dependencies = [
  "orbital-drive",
  "orbital-formulas",
  "orbital-graficos",
+ "orbital-ortografia",
  "orbital-vault",
  "pulldown-cmark",
  "sourceview5",
@@ -1317,6 +1318,10 @@ dependencies = [
 
 [[package]]
 name = "orbital-graficos"
+version = "0.1.0"
+
+[[package]]
+name = "orbital-ortografia"
 version = "0.1.0"
 
 [[package]]

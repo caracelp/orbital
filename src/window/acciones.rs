@@ -330,6 +330,41 @@ impl Window {
                     "Callouts desplegados"
                 });
             }),
+            simple("ortografia-corregir", |w| {
+                if !w.0.code_editor.corregir_aviso_en_cursor() {
+                    w.toast("No hay ningún aviso de ortografía ni sintaxis bajo el cursor");
+                }
+            }),
+            simple("ortografia-siguiente", |w| {
+                if let Some(msg) = w.0.code_editor.ir_a_aviso(true) {
+                    w.toast(&msg);
+                }
+            }),
+            simple("ortografia-anterior", |w| {
+                if let Some(msg) = w.0.code_editor.ir_a_aviso(false) {
+                    w.toast(&msg);
+                }
+            }),
+            simple("alternar-ortografia-lectura", |w| {
+                let on = !crate::editor::ortografia::lectura_activa();
+                crate::editor::ortografia::set_lectura_activa(on);
+                w.0.code_editor.reanalizar_ortografia();
+                if w.0.persist.get() {
+                    glib::spawn_future_local(async move {
+                        let _ = gio::spawn_blocking(move || {
+                            let mut s = AppState::load();
+                            s.spellcheck_in_reader = on;
+                            s.save()
+                        })
+                        .await;
+                    });
+                }
+                w.toast(if on {
+                    "Avisos de ortografía y sintaxis activados en Lectura"
+                } else {
+                    "Avisos de ortografía y sintaxis ocultos en Lectura"
+                });
+            }),
             gio::ActionEntry::builder("alternar-carpeta-plantillas-de")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate({
@@ -420,6 +455,9 @@ impl Window {
         app.set_accels_for_action("win.editar-ficha", &["<Control><Alt>f"]);
         app.set_accels_for_action("win.hermano-anterior", &["<Alt><Shift>Up"]);
         app.set_accels_for_action("win.hermano-siguiente", &["<Alt><Shift>Down"]);
+        app.set_accels_for_action("win.ortografia-corregir", &["<Control>period"]);
+        app.set_accels_for_action("win.ortografia-siguiente", &["F8"]);
+        app.set_accels_for_action("win.ortografia-anterior", &["<Shift>F8"]);
     }
 
     pub(super) fn show_shortcuts(&self) {
@@ -511,6 +549,18 @@ impl Window {
         section.add(adw::ShortcutsItem::new(
             "Subir un nivel en el enfoque",
             "<Alt>Left",
+        ));
+        section.add(adw::ShortcutsItem::new(
+            "Corregir aviso de ortografía o sintaxis",
+            "<Control>period",
+        ));
+        section.add(adw::ShortcutsItem::new(
+            "Siguiente aviso de ortografía o sintaxis",
+            "F8",
+        ));
+        section.add(adw::ShortcutsItem::new(
+            "Anterior aviso de ortografía o sintaxis",
+            "<Shift>F8",
         ));
         section.add(adw::ShortcutsItem::new(
             "Atajos de teclado",
@@ -735,6 +785,30 @@ impl Window {
             None,
             true,
         ),
+        (
+            "Corregir ortografía o sintaxis bajo el cursor",
+            "ortografia-corregir",
+            Some("Ctrl+."),
+            true,
+        ),
+        (
+            "Siguiente aviso de ortografía o sintaxis",
+            "ortografia-siguiente",
+            Some("F8"),
+            true,
+        ),
+        (
+            "Anterior aviso de ortografía o sintaxis",
+            "ortografia-anterior",
+            Some("Mayús+F8"),
+            true,
+        ),
+        (
+            "Mostrar u ocultar avisos de ortografía en Lectura",
+            "alternar-ortografia-lectura",
+            None,
+            false,
+        ),
         ("Archivar la nota", "archive", Some("Ctrl+Mayús+A"), true),
         (
             "Pegar imagen como adjunto",
@@ -940,6 +1014,7 @@ impl Window {
                     this.recargar_config_callouts();
                     this.recargar_casillas_carpetas();
                     this.0.code_editor.refrescar_manijas();
+                    this.0.code_editor.reanalizar_ortografia();
                     this.0.code_editor.render_now();
                 }
             },
