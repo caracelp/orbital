@@ -150,6 +150,21 @@ pub(super) fn conectar(this: &Window, app: &adw::Application) {
     }
     this.setup_list();
     this.setup_status_counts();
+    {
+        let status = this.0.status.clone();
+        this.0.code_editor.set_on_ortografia(move |resumen| {
+            status.set_ortografia(resumen);
+        });
+        let weak = Rc::downgrade(&this.0);
+        this.0.status.connect_ortografia(move || {
+            if let Some(i) = weak.upgrade() {
+                let w = Window(i);
+                if let Some(msg) = w.0.code_editor.ir_a_aviso(true) {
+                    w.toast(&msg);
+                }
+            }
+        });
+    }
     this.setup_pestanas();
     this.setup_galeria_lateral();
     {

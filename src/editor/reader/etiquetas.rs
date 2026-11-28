@@ -264,6 +264,22 @@ impl Reader {
             .name("fuera-de-enfoque")
             .invisible(true)
             .build());
+        // Subrayados de ortografía y sintaxis en Lectura (018, apagados por defecto).
+        add(gtk::TextTag::builder()
+            .name("ortografia-error")
+            .underline(pango::Underline::Error)
+            .underline_rgba(&crate::style::SPELL_ERROR.rgba(1.0))
+            .build());
+        add(gtk::TextTag::builder()
+            .name("sintaxis-aviso")
+            .underline(pango::Underline::Error)
+            .underline_rgba(&crate::style::SYNTAX_WARN.rgba(1.0))
+            .build());
+        add(gtk::TextTag::builder()
+            .name("estilo-aviso")
+            .underline(pango::Underline::Single)
+            .underline_rgba(&crate::style::STYLE_HINT.rgba(0.9))
+            .build());
     }
 
     /// Etiqueta de sangría: se recalcula con el margen de la columna.

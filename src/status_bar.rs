@@ -27,6 +27,8 @@ struct Inner {
     drive: gtk::Button,
     drive_icono: gtk::Image,
     drive_texto: gtk::Label,
+    /// Resumen de ortografía y sintaxis de la nota abierta (018).
+    ortografia: gtk::Button,
 }
 
 #[derive(Clone)]
@@ -56,6 +58,11 @@ impl StatusBar {
             .visible(false)
             .margin_end(12)
             .build();
+        let ortografia = gtk::Button::builder()
+            .css_classes(["flat"])
+            .visible(false)
+            .margin_end(8)
+            .build();
         let ocultar = crate::iconos::boton("abajo", "Ocultar barra inferior");
         let bar = gtk::Box::builder()
             .spacing(10)
@@ -63,6 +70,7 @@ impl StatusBar {
             .build();
         bar.append(&izquierda);
         bar.append(&seleccion);
+        bar.append(&ortografia);
         bar.append(&drive);
         bar.append(&contadores);
         bar.append(&ocultar);
@@ -89,6 +97,7 @@ impl StatusBar {
             drive,
             drive_icono,
             drive_texto,
+            ortografia,
         }));
         let t = this.clone();
         ocultar.connect_clicked(move |_| t.set_abierta(false));
@@ -129,6 +138,43 @@ impl StatusBar {
 
     pub fn connect_drive(&self, f: impl Fn() + 'static) {
         self.0.drive.connect_clicked(move |_| f());
+    }
+
+    /// Actualiza el indicador discreto de ortografía y sintaxis de la nota abierta (018).
+    pub fn set_ortografia(&self, r: &crate::editor::ortografia::ResumenOrtografia) {
+        if !r.activo {
+            self.0.ortografia.set_visible(false);
+            return;
+        }
+        let etiqueta = if r.total == 0 {
+            "✓ Sin avisos".to_owned()
+        } else if r.total == 1 {
+            "1 aviso".to_owned()
+        } else {
+            format!("{} avisos", r.total)
+        };
+        let mut detalle = format!(
+            "Ortografía: {} · Sintaxis y estilo: {}",
+            r.ortografia, r.sintaxis
+        );
+        if r.sin_diccionarios {
+            detalle.push_str(" (sin diccionarios Hunspell; solo sintaxis)");
+        } else if !r.idiomas.is_empty() {
+            detalle.push_str(&format!(" · Idiomas: {}", r.idiomas.join(", ")));
+        }
+        detalle.push_str(" — Clic o F8 para ir al siguiente aviso");
+        self.0.ortografia.set_label(&etiqueta);
+        self.0.ortografia.set_tooltip_text(Some(&detalle));
+        self.0
+            .ortografia
+            .update_property(&[gtk::accessible::Property::Label(&format!(
+                "Revisión de texto: {etiqueta}. {detalle}"
+            ))]);
+        self.0.ortografia.set_visible(true);
+    }
+
+    pub fn connect_ortografia(&self, f: impl Fn() + 'static) {
+        self.0.ortografia.connect_clicked(move |_| f());
     }
 
     /// El botón de Drive (pruebas).

@@ -107,6 +107,11 @@ pub const SYNTAX_STRING: Rgb = Rgb(0xf0, 0xa8, 0xd0);
 pub const SYNTAX_TYPE: Rgb = Rgb(0xff, 0xb3, 0xd9);
 pub const SYNTAX_COMMENT: Rgb = Rgb(0x94, 0x94, 0x98);
 
+// Corrector ortográfico y análisis de sintaxis (018, WCAG AA ≥ 4,5:1 sobre fondo oscuro)
+pub const SPELL_ERROR: Rgb = Rgb(0xff, 0x6b, 0x8b);
+pub const SYNTAX_WARN: Rgb = Rgb(0xf5, 0xb8, 0x41);
+pub const STYLE_HINT: Rgb = Rgb(0x74, 0xc0, 0xfc);
+
 // Paleta de formato
 #[allow(dead_code)]
 pub const FORMAT_ROSA: Rgb = ACCENT_TEXT;
@@ -620,5 +625,15 @@ mod tests {
             r_curr >= 4.5,
             "search current fg sobre bg: {r_curr:.2} < 4.5"
         );
+    }
+
+    #[test]
+    fn ortografia_colors_meet_wcag_aa() {
+        for fg in [SPELL_ERROR, SYNTAX_WARN, STYLE_HINT] {
+            for bg in [WINDOW_BG, VIEW_BG] {
+                let r = contrast_ratio(fg, bg);
+                assert!(r >= 4.5, "ortografía {fg:?} sobre {bg:?}: {r:.2} < 4.5");
+            }
+        }
     }
 }

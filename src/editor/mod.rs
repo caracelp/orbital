@@ -53,6 +53,10 @@ mod numeros;
 #[cfg(test)]
 #[path = "numeros_tests.rs"]
 mod numeros_tests;
+pub mod ortografia;
+#[cfg(test)]
+#[path = "ortografia_tests.rs"]
+mod ortografia_tests;
 pub mod outliner;
 pub mod pegar_url;
 mod plegado;
@@ -301,6 +305,14 @@ struct Inner {
     /// Globito con la fórmula bajo el cursor en Código (050); se arma con la primera.
     vista_previa: RefCell<Option<vista_previa::VistaPrevia>>,
     vista_previa_gen: Cell<u64>,
+    /// Corrector ortográfico y análisis de sintaxis (018).
+    ortografia_gen: Cell<u64>,
+    ortografia_avisos: RefCell<Vec<ortografia::AvisoBuffer>>,
+    ortografia_lector: RefCell<Vec<ortografia::AvisoLector>>,
+    ortografia_ignoradas: RefCell<std::collections::HashSet<String>>,
+    ortografia_terminos_boveda: RefCell<std::collections::HashSet<String>>,
+    ortografia_popover: RefCell<Option<gtk::Popover>>,
+    on_ortografia: RefCell<Option<ortografia::OrtografiaFn>>,
 }
 
 /// El editor de la nota abierta.
@@ -535,6 +547,13 @@ impl Editor {
                 plegado_version: Cell::new(0),
                 vista_previa: RefCell::new(None),
                 vista_previa_gen: Cell::new(0),
+                ortografia_gen: Cell::new(0),
+                ortografia_avisos: RefCell::new(Vec::new()),
+                ortografia_lector: RefCell::new(Vec::new()),
+                ortografia_ignoradas: RefCell::new(std::collections::HashSet::new()),
+                ortografia_terminos_boveda: RefCell::new(std::collections::HashSet::new()),
+                ortografia_popover: RefCell::new(None),
+                on_ortografia: RefCell::new(None),
             }
         }));
         let key_ctrl = gtk::EventControllerKey::new();
@@ -719,10 +738,12 @@ impl Editor {
         let weak = Rc::downgrade(&this.0);
         this.0.reader.set_on_rendered(move || {
             let Some(i) = weak.upgrade() else { return };
+            let ed = Editor(i.clone());
+            ed.refrescar_ortografia_en_lectura();
             if i.find_bar.is_search_mode() && matches!(i.mode.get(), View::Lectura | View::Dividida)
             {
                 let query = i.find_bar.search_text();
-                Editor(i).find_search(&query);
+                ed.find_search(&query);
             }
         });
 
@@ -873,6 +894,7 @@ impl Editor {
         this.setup_multi_cursor();
         this.setup_plegado();
         this.setup_arrastrar();
+        this.setup_ortografia();
         let weak = Rc::downgrade(&this.0);
         this.0.reader.set_on_plegar(move |linea| {
             if let Some(i) = weak.upgrade() {

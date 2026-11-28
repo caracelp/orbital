@@ -178,6 +178,8 @@ impl Window {
         i.html_props.set_visible(false);
         i.note_banner.set_visible(false);
         i.type_banner.set_visible(false);
+        i.status
+            .set_ortografia(&crate::editor::ortografia::ResumenOrtografia::default());
         *i.current_note.borrow_mut() = None;
     }
 
