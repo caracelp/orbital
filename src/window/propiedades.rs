@@ -176,7 +176,25 @@ impl Window {
         });
         let this = self.clone();
         let note = path.clone();
-        let custom = move |e: &PropEntry| this.source_fila(&note, e).map(|f| vec![f]);
+        let custom = move |e: &PropEntry| {
+            if matches!(e.key.as_str(), "infobox" | "ficha") && matches!(e.value, PropValue::Map(_))
+            {
+                let btn = gtk::Button::builder()
+                    .label("Editar ficha wiki…")
+                    .halign(gtk::Align::Start)
+                    .css_classes(["flat", "orbital-prop-boton"])
+                    .build();
+                let w = this.clone();
+                btn.connect_clicked(move |_| w.abrir_editor_ficha_actual());
+                return Some(vec![editor::props::fila(
+                    &e.key,
+                    "callout-lista",
+                    &btn,
+                    None,
+                )]);
+            }
+            this.source_fila(&note, e).map(|f| vec![f])
+        };
         let props_widget = list(&h.entries, mode, actions, &custom);
         if path.as_str().ends_with(".md")
             && let Some(col) = props_widget.downcast_ref::<gtk::Box>()

@@ -96,7 +96,7 @@ impl Editor {
         i.stack
             .set_visible_child_name(if v == View::Visual { "visual" } else { "texto" });
         i.code_capa.set_visible(v != View::Lectura);
-        i.reader.widget().set_visible(v != View::Codigo);
+        i.lectura_box.set_visible(v != View::Codigo);
         self.sync_switcher(v);
         if v == View::Dividida {
             let max = i.root.max_position();
@@ -258,6 +258,7 @@ impl Editor {
         let index = i.search_index.borrow().clone();
         let estilo = i.reader.estilo_formulas();
         let estilo_diagramas = i.reader.estilo_diagramas();
+        let cfg_fichas = i.config_fichas.borrow().clone();
         glib::spawn_future_local(async move {
             let parsed = gio::spawn_blocking(move || {
                 let props = orbital_vault::props::markdown::locate(&text)
@@ -269,6 +270,7 @@ impl Editor {
                     .and_then(|parsed| parsed.as_ref().ok())
                     .map(Vec::as_slice)
                     .unwrap_or(&[]);
+                let ficha = orbital_vault::fichas::extraer_ficha(&text, yaml, &cfg_fichas);
                 // Con la bóveda se expanden las transclusiones `![[…]]` (lee las notas incrustadas).
                 let mut prepared = match &place {
                     (Some(v), Some(from)) => reader::Prepared::with_vault(&text, v, from, yaml),
@@ -296,20 +298,20 @@ impl Editor {
                     &prepared.doc,
                     estilo_diagramas,
                 ));
-                (prepared, props, genero)
+                (prepared, props, genero, ficha)
             })
             .await;
             let i = &this.0;
             if i.render_generation.get() != generation {
                 return;
             }
-            let Ok((prepared, props, genero)) = parsed else {
+            let Ok((prepared, props, genero, ficha)) = parsed else {
                 return;
             };
             i.doc_has_generated.set(genero);
             *i.embed_deps.borrow_mut() = prepared.deps.clone();
+            let read_only = i.meta.borrow().as_ref().is_none_or(|m| m.read_only);
             let header = || {
-                let read_only = i.meta.borrow().as_ref().is_none_or(|m| m.read_only);
                 let (entries, error) = match props {
                     Some(Ok(e)) => (e, None),
                     Some(Err(e)) => (Vec::new(), Some(e)),
@@ -326,6 +328,16 @@ impl Editor {
                 }
             };
             let base = i.base_dir.borrow().clone();
+            {
+                let cfg_f = i.config_fichas.borrow();
+                let esq = ficha
+                    .as_ref()
+                    .and_then(|f| f.esquema.as_deref())
+                    .and_then(|id| cfg_f.esquema(id));
+                let vault = i.vault.borrow();
+                i.ficha_panel
+                    .mostrar(ficha, esq, vault.as_deref(), base.as_deref(), read_only);
+            }
             i.reader.render(prepared, header, base);
             if i.find_bar.is_search_mode() && matches!(i.mode.get(), View::Lectura | View::Dividida)
             {

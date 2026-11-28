@@ -223,7 +223,24 @@ fn css() -> String {
          .orbital-galeria-lateral-video .orbital-galeria-lateral-cuadro { background: #000000; }\n\
          .orbital-galeria-lateral-rota .orbital-galeria-lateral-cuadro { border: 1px dashed alpha(currentColor, 0.4); }\n\
          .orbital-galeria-lateral-nombre { padding: 0 2px; }\n\
-         .orbital-visor-info { background: rgba(0,0,0,0.75); color: #ffffff; border-radius: 10px; padding: 12px 16px; }\n",
+         .orbital-visor-info { background: rgba(0,0,0,0.75); color: #ffffff; border-radius: 10px; padding: 12px 16px; }\n\
+         .orbital-ficha { background: var(--card-bg-color); border: 1px solid alpha(currentColor, 0.14); border-radius: 12px; }\n\
+         .orbital-ficha-cabecera { padding: 10px 12px; border-bottom: 1px solid alpha(currentColor, 0.1); }\n\
+         .orbital-ficha-sobretitulo { font-size: 0.82em; font-style: italic; opacity: 0.72; }\n\
+         .orbital-ficha-titulo { font-size: 1.12em; font-weight: 700; }\n\
+         .orbital-ficha-subtitulo { font-size: 0.88em; font-style: italic; opacity: 0.82; }\n\
+         .orbital-ficha-seccion { background: alpha(var(--accent-color), 0.16); color: var(--accent-color); font-size: 0.8em; font-weight: 700; padding: 5px 10px; border-radius: 6px; margin-top: 6px; }\n\
+         .orbital-ficha-clave { font-weight: 600; font-size: 0.88em; opacity: 0.78; }\n\
+         .orbital-ficha-valor { font-size: 0.92em; }\n\
+         .orbital-ficha-subgrupo { font-weight: 700; font-size: 0.85em; opacity: 0.85; margin-top: 4px; }\n\
+         .orbital-ficha-badge { background: var(--accent-color); color: #111114; border-radius: 999px; padding: 2px 9px; font-size: 0.82em; font-weight: 700; }\n\
+         .orbital-ficha-swatch { min-width: 16px; min-height: 16px; border-radius: 4px; border: 1px solid alpha(currentColor, 0.3); }\n\
+         .orbital-ficha-tag { background: alpha(currentColor, 0.09); border-radius: 999px; padding: 2px 8px; font-size: 0.8em; }\n\
+         .orbital-ficha-epigrafe { font-size: 0.82em; font-style: italic; opacity: 0.78; padding: 4px 10px 6px 10px; }\n\
+         .orbital-ficha-tab { min-height: 24px; padding: 2px 8px; font-size: 0.82em; border-radius: 6px; }\n\
+         .orbital-ficha-link { padding: 0; min-height: 0; color: var(--link-fg); font-weight: 500; }\n\
+         .orbital-ficha-link:hover { text-decoration: underline; }\n\
+         .orbital-ficha-plegada { margin: 12px 12px 0 0; }\n",
     );
     out.push_str(&props_css());
     out.push_str(&v13_css());

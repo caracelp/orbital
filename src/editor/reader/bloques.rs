@@ -219,6 +219,12 @@ impl Reader {
             }
             BlockKind::Carrusel(c) => self.carrusel(s, end, c, &base),
             BlockKind::Galeria(g) => self.galeria(s, end, g, &base),
+            // Los bloques de ficha wiki se muestran en la tarjeta lateral (071).
+            BlockKind::Code { lang, .. }
+                if orbital_vault::fichas::es_lenguaje_ficha(
+                    lang,
+                    &self.0.esquemas_ficha.borrow(),
+                ) => {}
             BlockKind::Code { lang, text } => {
                 let mut tags = base.clone();
                 tags.extend(table.lookup("codeblock"));

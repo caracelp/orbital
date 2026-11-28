@@ -23,7 +23,27 @@ figure.diagrama{margin:1em 0}figure.diagrama svg{max-width:100%;height:auto}\
 figure.medio{margin:1em 0}figure.medio video{max-width:100%}figure.medio audio{width:100%}\
 figure.medio figcaption,p.medio{color:#55555c;font-size:0.9em}\
 p.medio{border:1px solid #d0d0d4;border-radius:6px;padding:0.5em 0.8em}\
-nav.orbital-indice,nav.orbital-toc{margin:0.75em 0}";
+nav.orbital-indice,nav.orbital-toc{margin:0.75em 0}\
+aside.orbital-ficha{float:right;width:280px;max-width:100%;margin:0 0 1em 1.25em;border:1px solid var(--ficha-borde,#d0d0d4);\
+border-radius:10px;background:var(--ficha-fondo,#f8f8fa);color:var(--ficha-texto,#1a1a1c);overflow:hidden;font-size:0.9em}\
+.orbital-ficha-cabecera{padding:0.7em 0.85em;text-align:center;border-bottom:1px solid var(--ficha-borde,#d0d0d4)}\
+.orbital-ficha-sobretitulo{font-size:0.8em;font-style:italic;opacity:0.75}\
+.orbital-ficha-titulo{font-size:1.1em;font-weight:700}\
+.orbital-ficha-subtitulo{font-size:0.85em;font-style:italic;opacity:0.85}\
+.orbital-ficha-imagen{margin:0;text-align:center;border-bottom:1px solid var(--ficha-borde,#d0d0d4)}\
+.orbital-ficha-imagen img{display:block;width:100%;height:auto}\
+.orbital-ficha-imagen figcaption{padding:0.35em 0.6em;font-size:0.82em;font-style:italic;opacity:0.8}\
+.orbital-ficha-tabla{width:100%;border-collapse:collapse;margin:0}\
+.orbital-ficha-tabla th,.orbital-ficha-tabla td{border:none;border-bottom:1px solid rgba(0,0,0,0.08);padding:0.35em 0.6em;vertical-align:top}\
+.orbital-ficha-tabla th{width:38%;font-weight:600;opacity:0.85}\
+.orbital-ficha-seccion th{background:var(--ficha-seccion,#ececf2);color:var(--ficha-texto-seccion,#1a1a1c);text-align:center;font-size:0.85em;text-transform:uppercase;letter-spacing:0.04em}\
+.orbital-ficha-lista{margin:0;padding-left:1.1em}\
+.orbital-ficha-subgrupo{font-weight:600;margin-top:0.25em;font-size:0.9em}\
+.orbital-ficha-badge{display:inline-block;padding:0.1em 0.55em;border-radius:999px;background:#ff8cc6;color:#111114;font-size:0.84em;font-weight:600;margin:0.1em 0.15em 0.1em 0}\
+.orbital-ficha-swatch{display:inline-block;width:0.9em;height:0.9em;border-radius:3px;border:1px solid rgba(0,0,0,0.25);vertical-align:middle}\
+.orbital-ficha-tags{padding:0.5em 0.7em;display:flex;flex-wrap:wrap;gap:0.3em}\
+.orbital-ficha-tag{font-size:0.8em;padding:0.1em 0.45em;border-radius:999px;background:rgba(0,0,0,0.07)}\
+@media(max-width:680px){aside.orbital-ficha{float:none;width:100%;margin:0 0 1em 0}}";
 
 /// Título de la página: el título de la nota (frontmatter) o el nombre del archivo.
 fn titulo(texto: &str, defecto: &str) -> String {
@@ -140,12 +160,40 @@ fn medio_html(
 
 /// Como [`html_md`], con los medios incrustados (057) según `medios`.
 pub fn html_md_con(texto: &str, nombre_archivo: &str, medios: &Medios) -> String {
+    let props = orbital_vault::props::markdown::locate(texto)
+        .and_then(|r| orbital_vault::props::yaml::parse_block(&texto[r]).ok())
+        .unwrap_or_default();
+    let cfg_fichas = orbital_vault::fichas::ConfigFichas::default();
+    let ficha = orbital_vault::fichas::extraer_ficha(texto, &props, &cfg_fichas);
+    // Si la ficha proviene de un bloque en el cuerpo, se quita del Markdown para no duplicarla.
+    let texto_sin_bloque_ficha = match ficha.as_ref().map(|f| &f.origen) {
+        Some(o @ orbital_vault::fichas::OrigenFicha::BloqueCuerpo { .. }) => {
+            Some(orbital_vault::fichas::quitar_ficha_de_texto(texto, o))
+        }
+        _ => None,
+    };
+    let fuente = texto_sin_bloque_ficha.as_deref().unwrap_or(texto);
     // Los ids de bloque (`^id`, 026) no se exportan.
-    let cuerpo = orbital_vault::bloques::sin_ids(cuerpo_sin_frontmatter(texto));
-    pagina(
-        &fragmento_html(cuerpo.as_ref(), medios),
-        &titulo(texto, nombre_archivo),
-    )
+    let cuerpo = orbital_vault::bloques::sin_ids(cuerpo_sin_frontmatter(fuente));
+    let mut html_cuerpo = String::new();
+    if let Some(f) = &ficha {
+        let esq = f.esquema.as_deref().and_then(|id| cfg_fichas.esquema(id));
+        let resolver_img = |ruta: &str| -> Option<String> {
+            use gtk::gio::prelude::FileExt;
+            if ruta.starts_with("http://") || ruta.starts_with("https://") {
+                return Some(ruta.to_owned());
+            }
+            let p = medios
+                .adjunto
+                .and_then(|r| r(ruta))
+                .or_else(|| medios.de_imagen(ruta))?;
+            Some(gtk::gio::File::for_path(p).uri().to_string())
+        };
+        html_cuerpo.push_str(&orbital_vault::fichas::ficha_a_html(f, esq, &resolver_img));
+        html_cuerpo.push('\n');
+    }
+    html_cuerpo.push_str(&fragmento_html(cuerpo.as_ref(), medios));
+    pagina(&html_cuerpo, &titulo(texto, nombre_archivo))
 }
 
 /// Markdown a HTML con los medios (057), las fórmulas (050), los gráficos y el código resaltado.

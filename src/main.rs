@@ -8,6 +8,7 @@ mod drive_remoto;
 mod ecuaciones;
 mod editor;
 mod export;
+mod ficha;
 mod formulas;
 mod galeria;
 mod galeria_lateral;

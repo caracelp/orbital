@@ -134,6 +134,20 @@ pub(super) fn conectar(this: &Window, app: &adw::Application) {
     this.setup_drop(&content);
     this.setup_raw_drop();
     this.setup_editor();
+    {
+        let weak = Rc::downgrade(&this.0);
+        this.0.code_editor.set_on_editar_ficha(move || {
+            if let Some(i) = weak.upgrade() {
+                Window(i).abrir_editor_ficha_actual();
+            }
+        });
+        let weak = Rc::downgrade(&this.0);
+        this.0.code_editor.set_on_cambiar_imagen_ficha(move || {
+            if let Some(i) = weak.upgrade() {
+                Window(i).cambiar_imagen_ficha();
+            }
+        });
+    }
     this.setup_list();
     this.setup_status_counts();
     this.setup_pestanas();

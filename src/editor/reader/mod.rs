@@ -183,6 +183,8 @@ struct Inner {
     spoiler_tags: RefCell<Vec<String>>,
     /// Texto copiable por cada enlace `orbital-copiar-spoiler:` (067).
     spoiler_copias: RefCell<HashMap<String, String>>,
+    /// Esquemas de fichas conocidos para ocultar su bloque YAML crudo en Lectura (071).
+    esquemas_ficha: RefCell<Vec<orbital_vault::fichas::EsquemaFicha>>,
 }
 
 #[derive(Clone)]
@@ -275,6 +277,7 @@ impl Reader {
             spoilers_visible: Cell::new(false),
             spoiler_tags: RefCell::new(Vec::new()),
             spoiler_copias: RefCell::new(HashMap::new()),
+            esquemas_ficha: RefCell::new(orbital_vault::fichas::esquemas_predeterminados()),
         }));
         this.create_tags();
         // Tooltip de notas al pie (012, US1): si el mouse está sobre una referencia, muestra
@@ -358,6 +361,11 @@ impl Reader {
     /// Actualiza los colores propios del usuario para `{nombre:texto}` en Lectura (063).
     pub fn set_colores_propios(&self, colores: Vec<(String, String)>) {
         *self.0.colores_propios.borrow_mut() = colores;
+    }
+
+    /// Actualiza los esquemas de fichas wiki conocidos en esta bóveda (071).
+    pub fn set_esquemas_ficha(&self, esquemas: Vec<orbital_vault::fichas::EsquemaFicha>) {
+        *self.0.esquemas_ficha.borrow_mut() = esquemas;
     }
 
     /// Limpia los resaltados de búsqueda en la vista formateada.

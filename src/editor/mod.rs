@@ -177,6 +177,12 @@ struct Inner {
     extra_base: Cell<Option<(i32, i32)>>,
     caren: multi_cursor::CarenOverlay,
     reader: reader::Reader,
+    /// Contenedor responsivo de Lectura + Ficha Wiki (071).
+    lectura_box: gtk::Box,
+    /// Tarjeta wiki estilo Wikipedia anclada a la derecha en Lectura (071).
+    ficha_panel: crate::ficha::PanelFicha,
+    /// Esquemas de fichas cargados de `.orbital/fichas.yaml` (071).
+    config_fichas: RefCell<orbital_vault::fichas::ConfigFichas>,
     root: gtk::Paned,
     /// `texto` (código y vista formateada) o `visual` (notas `.html`).
     stack: gtk::Stack,
@@ -323,10 +329,46 @@ impl Editor {
         capa_cursor.set_child(Some(&code_scroller));
         capa_cursor.add_overlay(&caren);
         let reader = reader::Reader::new();
+        reader.widget().set_hexpand(true);
+        reader.widget().set_vexpand(true);
+        let ficha_panel = crate::ficha::PanelFicha::new();
+        let lectura_box = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(0)
+            .hexpand(true)
+            .vexpand(true)
+            .build();
+        lectura_box.append(reader.widget());
+        lectura_box.append(ficha_panel.widget());
+        {
+            // Colocación responsiva (071): al costado derecho en paneles anchos (≥ 840 px),
+            // arriba del contenido en paneles angostos.
+            let reader_w = reader.widget().clone();
+            let ficha_p = ficha_panel.clone();
+            let ultimo_angosto = Cell::new(false);
+            lectura_box.add_tick_callback(move |bx, _| {
+                let w = bx.width();
+                if w > 0 {
+                    let angosto = w < 840;
+                    if angosto != ultimo_angosto.get() {
+                        ultimo_angosto.set(angosto);
+                        if angosto {
+                            bx.set_orientation(gtk::Orientation::Vertical);
+                            bx.reorder_child_after(&reader_w, Some(ficha_p.widget()));
+                        } else {
+                            bx.set_orientation(gtk::Orientation::Horizontal);
+                            bx.reorder_child_after(ficha_p.widget(), Some(&reader_w));
+                        }
+                        ficha_p.set_modo_angosto(angosto);
+                    }
+                }
+                glib::ControlFlow::Continue
+            });
+        }
         let root = gtk::Paned::builder()
             .orientation(gtk::Orientation::Horizontal)
             .start_child(&capa_cursor)
-            .end_child(reader.widget())
+            .end_child(&lectura_box)
             .resize_start_child(true)
             .resize_end_child(true)
             .shrink_start_child(false)
@@ -404,6 +446,9 @@ impl Editor {
                 extra_base: Cell::new(None),
                 caren,
                 reader,
+                lectura_box,
+                ficha_panel,
+                config_fichas: RefCell::new(orbital_vault::fichas::ConfigFichas::default()),
                 root,
                 stack,
                 visual,
@@ -742,6 +787,17 @@ impl Editor {
             }
         });
         let weak = Rc::downgrade(&this.0);
+        this.0.ficha_panel.set_on_link(move |url| {
+            if let Some(inner) = weak.upgrade()
+                && let (Some(f), Some(path)) = (
+                    inner.on_link.borrow().as_ref(),
+                    Editor(inner.clone()).current_path(),
+                )
+            {
+                f(&path, url);
+            }
+        });
+        let weak = Rc::downgrade(&this.0);
         this.0.visual.set_on_link(move |url| {
             if let Some(inner) = weak.upgrade()
                 && let (Some(f), Some(path)) = (
@@ -992,6 +1048,35 @@ impl Editor {
     /// Muestra u oculta todos los spoilers de la vista Lectura/Dividida (067).
     pub fn alternar_spoilers(&self) -> bool {
         self.0.reader.alternar_spoilers()
+    }
+
+    /// Actualiza la configuración de esquemas de fichas wiki de la bóveda (071).
+    pub fn set_config_fichas(&self, cfg: orbital_vault::fichas::ConfigFichas) {
+        self.0.reader.set_esquemas_ficha(cfg.esquemas.clone());
+        *self.0.config_fichas.borrow_mut() = cfg;
+        self.0.ficha_panel.limpiar();
+        self.render_now();
+    }
+
+    /// Configuración de fichas wiki activa en el editor (071).
+    pub fn config_fichas(&self) -> orbital_vault::fichas::ConfigFichas {
+        self.0.config_fichas.borrow().clone()
+    }
+
+    /// Al pulsar «Editar ficha» en la tarjeta wiki (071).
+    pub fn set_on_editar_ficha(&self, f: impl Fn() + 'static) {
+        self.0.ficha_panel.set_on_editar(f);
+    }
+
+    /// Al pulsar «Cambiar imagen» en la tarjeta wiki (071).
+    pub fn set_on_cambiar_imagen_ficha(&self, f: impl Fn() + 'static) {
+        self.0.ficha_panel.set_on_cambiar_imagen(f);
+    }
+
+    /// Indica si la nota abierta tiene una ficha wiki renderizada en Lectura (071).
+    #[cfg(test)]
+    pub fn tiene_ficha_visible(&self) -> bool {
+        self.0.ficha_panel.tiene_ficha()
     }
 
     /// Salta al siguiente marcador `{{cursor:N}}` de la última plantilla aplicada (066).

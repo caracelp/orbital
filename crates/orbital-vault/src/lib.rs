@@ -22,6 +22,7 @@ pub mod enlaces;
 pub mod entry;
 pub mod error;
 pub mod estilos;
+pub mod fichas;
 pub mod fold;
 pub mod formulas;
 pub mod galeria;

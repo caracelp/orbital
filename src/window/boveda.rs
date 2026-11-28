@@ -263,6 +263,7 @@ impl Window {
         self.plegado_en_show_vault();
         self.iconos_en_show_vault();
         self.plantillas_en_show_vault();
+        self.fichas_en_show_vault();
         // Ajustes de estilo y snippets CSS GTK de la bóveda (070).
         {
             let root_est = arc_vault.root().to_path_buf();

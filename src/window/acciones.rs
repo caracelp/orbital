@@ -266,6 +266,11 @@ impl Window {
                     "Spoilers ocultos"
                 });
             }),
+            simple("nueva-ficha", |w| w.abrir_nueva_ficha(None)),
+            simple("editar-ficha", Window::abrir_editor_ficha_actual),
+            simple("aplicar-esquema-ficha", Window::aplicar_esquema_a_nota),
+            simple("cambiar-imagen-ficha", Window::cambiar_imagen_ficha),
+            simple("quitar-ficha", Window::quitar_ficha_actual),
             gio::ActionEntry::builder("alternar-carpeta-plantillas-de")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate({
@@ -353,6 +358,7 @@ impl Window {
         app.set_accels_for_action("win.insertar-plantilla", &["<Control><Alt>t"]);
         app.set_accels_for_action("win.siguiente-hueco-plantilla", &["<Alt>j"]);
         app.set_accels_for_action("win.alternar-spoilers", &["<Control><Alt>s"]);
+        app.set_accels_for_action("win.editar-ficha", &["<Control><Alt>f"]);
     }
 
     pub(super) fn show_shortcuts(&self) {
@@ -577,6 +583,26 @@ impl Window {
             Some("Ctrl+Alt+S"),
             true,
         ),
+        ("Nueva ficha wiki…", "nueva-ficha", None, false),
+        (
+            "Agregar o editar ficha wiki",
+            "editar-ficha",
+            Some("Ctrl+Alt+F"),
+            true,
+        ),
+        (
+            "Aplicar esquema de ficha a esta nota",
+            "aplicar-esquema-ficha",
+            None,
+            true,
+        ),
+        (
+            "Cambiar imagen de la ficha",
+            "cambiar-imagen-ficha",
+            None,
+            true,
+        ),
+        ("Quitar ficha wiki de esta nota", "quitar-ficha", None, true),
         ("Archivar la nota", "archive", Some("Ctrl+Mayús+A"), true),
         (
             "Pegar imagen como adjunto",
@@ -778,6 +804,7 @@ impl Window {
                 // tiene bloques generados.
                 let this = self.clone();
                 move || {
+                    this.recargar_config_fichas();
                     if this.0.code_editor.has_generated() {
                         this.0.code_editor.render_now();
                     }

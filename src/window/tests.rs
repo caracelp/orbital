@@ -3122,4 +3122,72 @@ dibujo: true
             let _ = std::fs::remove_dir_all(&root);
         });
     }
+
+    /// 071: Fichas Wiki unificadas (frontmatter `infobox:`, bloque `character` en cuerpo,
+    /// ocultamiento del bloque crudo en Lectura, espejo de propiedades y exportación HTML).
+    #[test]
+    #[ignore = "requiere GTK/DBus; tools/pruebas-gtk.sh"]
+    fn fichas_wiki_frontmatter_bloque_y_exportacion() {
+        let app = app("Fichas071");
+        glib::MainContext::default().block_on(async {
+            let root = std::env::temp_dir()
+                .join(format!("orbital-071-ficha-{}", glib::uuid_string_random()));
+            std::fs::create_dir_all(root.join("wiki/Personajes")).unwrap();
+            let nota_fm = "---\ntype: personaje\ntitle: Alicia\ncover: Media/alicia.png\ntags: [personaje]\ninfobox:\n  esquema: personaje\n  sobretitulo: Personaje\n  titulo: Alicia Tanaka\n  campos:\n    - seccion: Identidad\n    - genero: Femenino\n    - faccion: \"[[Orden del Alba]]\"\n    - color: \"#ff8cc6\"\n---\n\n# Alicia\n\nTexto principal de la nota.\n";
+            std::fs::write(root.join("wiki/Personajes/Alicia.md"), nota_fm).unwrap();
+
+            let nota_bloque = "---\ntype: personaje\ntitle: Bob\n---\n\n```character\nname: Bob\ngenero: Masculino\nrasgos: [Valiente, Leal]\n```\n\nHistoria de Bob.\n";
+            std::fs::write(root.join("wiki/Personajes/Bob.md"), nota_bloque).unwrap();
+
+            let w = Window::new(&app);
+            w.present();
+            w.open_path(root.clone()).await;
+            esperar("bóveda cargada", || w.0.vault.borrow().is_some()).await;
+
+            // 1. Nota con frontmatter `infobox:` en vista Lectura.
+            w.show_path("wiki/Personajes/Alicia.md");
+            esperar("Alicia abierta", || {
+                w.0.code_editor
+                    .current_path()
+                    .as_ref()
+                    .map(RelPath::as_str)
+                    == Some("wiki/Personajes/Alicia.md")
+            })
+            .await;
+            w.0.code_editor.set_view(crate::editor::View::Lectura);
+            esperar("ficha de Alicia visible", || {
+                w.0.code_editor.tiene_ficha_visible()
+            })
+            .await;
+
+            // 2. Nota con bloque ` ```character ` estilo Make-a-Wiki.
+            w.show_path("wiki/Personajes/Bob.md");
+            esperar("Bob abierto", || {
+                w.0.code_editor
+                    .current_path()
+                    .as_ref()
+                    .map(RelPath::as_str)
+                    == Some("wiki/Personajes/Bob.md")
+            })
+            .await;
+            esperar("ficha de Bob visible", || {
+                w.0.code_editor.tiene_ficha_visible()
+            })
+            .await;
+
+            // 3. Exportación HTML incluye `<aside class="orbital-ficha">` sin duplicar el bloque.
+            let html = crate::export::html_md_con(
+                nota_bloque,
+                "Bob",
+                &crate::export::Medios::default(),
+            );
+            assert!(html.contains("<aside class=\"orbital-ficha\">"));
+            assert!(html.contains("Bob"));
+            assert!(html.contains("Historia de Bob."));
+            assert!(!html.contains("```character"));
+
+            w.0.window.destroy();
+            let _ = std::fs::remove_dir_all(&root);
+        });
+    }
 }
