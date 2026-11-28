@@ -276,6 +276,29 @@ fn editor_group(persist: bool, on_lectura: std::rc::Rc<dyn Fn()>) -> adw::Prefer
         }
     });
     group.add(&handle_style);
+    let blur_hover = adw::SwitchRow::builder()
+        .title("Revelar texto ofuscado al pasar el mouse")
+        .subtitle("Muestra temporalmente bloques y tramos Blur y Bone (Brick permanece censurado)")
+        .active(crate::editor::reader::revelar_ofuscado_hover())
+        .build();
+    blur_hover.connect_active_notify(move |row| {
+        let on = row.is_active();
+        if on == crate::editor::reader::revelar_ofuscado_hover() {
+            return;
+        }
+        crate::editor::reader::set_revelar_ofuscado_hover(on);
+        if persist {
+            glib::spawn_future_local(async move {
+                let _ = gio::spawn_blocking(move || {
+                    let mut s = crate::state::AppState::load();
+                    s.disable_blur_hover = !on;
+                    s.save()
+                })
+                .await;
+            });
+        }
+    });
+    group.add(&blur_hover);
     group
 }
 

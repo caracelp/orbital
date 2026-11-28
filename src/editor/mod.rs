@@ -1090,6 +1090,47 @@ impl Editor {
         self.0.reader.alternar_spoilers()
     }
 
+    /// Envuelve la selección actual con ofuscación Blur, Brick o Bone (074).
+    /// Si es multilínea usa bloque cercado; si es una línea usa sintaxis en línea.
+    pub fn ofuscar_seleccion(&self, modo: orbital_vault::spoilers::ModoOfuscado) {
+        use orbital_vault::spoilers::ModoOfuscado;
+        if self.0.format.get() != Format::Md {
+            return;
+        }
+        let buf = &self.0.buffer;
+        let (mut start, mut end, sel) = if let Some((a, z)) = buf.selection_bounds() {
+            let txt = buf.text(&a, &z, true).to_string();
+            (a, z, txt)
+        } else {
+            let c = buf.iter_at_mark(&buf.get_insert());
+            (c, c, String::new())
+        };
+        let envuelto = if sel.contains('\n') {
+            let lang = match modo {
+                ModoOfuscado::Blur => "blur",
+                ModoOfuscado::Brick => "blur-brick",
+                ModoOfuscado::Bone => "blur-bone",
+            };
+            format!("```{lang}\n{sel}\n```")
+        } else {
+            let (abre, cierra) = match modo {
+                ModoOfuscado::Blur => ("`~{", "}`"),
+                ModoOfuscado::Brick => ("`~[", "]`"),
+                ModoOfuscado::Bone => ("`~(", ")`"),
+            };
+            let contenido = if sel.is_empty() {
+                "texto"
+            } else {
+                sel.as_str()
+            };
+            format!("{abre}{contenido}{cierra}")
+        };
+        buf.begin_user_action();
+        buf.delete(&mut start, &mut end);
+        buf.insert(&mut start, &envuelto);
+        buf.end_user_action();
+    }
+
     /// Pega la URL (o texto sobre URL) del portapapeles como enlace Markdown/wikilink (072).
     pub fn pegar_url_en_seleccion(&self) {
         if self.0.format.get() != Format::Md {

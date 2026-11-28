@@ -696,29 +696,52 @@ fn blocks_html(out: &mut String, blocks: &[Block], href: &dyn Fn(&RelPath) -> St
                 out.push_str("</details></div>");
             }
             BlockKind::Spoiler(sp) => {
-                out.push_str("<details class=\"orbital-spoiler\"><summary>Spoiler</summary>");
+                use crate::spoilers::SpoilerKind;
                 match sp.kind {
-                    crate::spoilers::SpoilerKind::Texto => {
-                        out.push_str("<pre><code>");
-                        out.push_str(&escape(&sp.raw));
-                        out.push_str("</code></pre>");
+                    SpoilerKind::Blur | SpoilerKind::BlurBrick | SpoilerKind::BlurBone => {
+                        let (clase, texto) = match sp.kind {
+                            SpoilerKind::Blur => ("orbital-blur", escape(&sp.raw)),
+                            SpoilerKind::BlurBrick => (
+                                "orbital-brick",
+                                escape(&crate::spoilers::redactar_bloques_solidos(&sp.raw)),
+                            ),
+                            _ => ("orbital-bone", escape(&sp.raw)),
+                        };
+                        out.push_str("<div class=\"orbital-ofuscado-bloque ");
+                        out.push_str(clase);
+                        out.push_str("\">");
+                        out.push_str(&texto);
+                        out.push_str("</div>");
                     }
-                    crate::spoilers::SpoilerKind::Markdown => {
-                        blocks_html(out, &sp.body, href);
-                    }
-                    crate::spoilers::SpoilerKind::Env => {
-                        out.push_str("<table><tbody>");
-                        for (k, v) in &sp.env {
-                            out.push_str("<tr><th>");
-                            out.push_str(&escape(k));
-                            out.push_str("</th><td><code>");
-                            out.push_str(&escape(v));
-                            out.push_str("</code></td></tr>");
+                    SpoilerKind::Texto | SpoilerKind::Markdown | SpoilerKind::Env => {
+                        out.push_str(
+                            "<details class=\"orbital-spoiler\"><summary>Spoiler</summary>",
+                        );
+                        match sp.kind {
+                            SpoilerKind::Texto => {
+                                out.push_str("<pre><code>");
+                                out.push_str(&escape(&sp.raw));
+                                out.push_str("</code></pre>");
+                            }
+                            SpoilerKind::Markdown => {
+                                blocks_html(out, &sp.body, href);
+                            }
+                            SpoilerKind::Env => {
+                                out.push_str("<table><tbody>");
+                                for (k, v) in &sp.env {
+                                    out.push_str("<tr><th>");
+                                    out.push_str(&escape(k));
+                                    out.push_str("</th><td><code>");
+                                    out.push_str(&escape(v));
+                                    out.push_str("</code></td></tr>");
+                                }
+                                out.push_str("</tbody></table>");
+                            }
+                            _ => {}
                         }
-                        out.push_str("</tbody></table>");
+                        out.push_str("</details>");
                     }
                 }
-                out.push_str("</details>");
             }
         }
     }

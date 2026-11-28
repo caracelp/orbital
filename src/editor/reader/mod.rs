@@ -26,6 +26,19 @@ use orbital_vault::render::{
 
 /// Tiempo máximo de volcado por tramo, para no pasar el cuadro de 16 ms.
 const SLICE: Duration = Duration::from_millis(8);
+
+static REVELAR_OFUSCADO_HOVER: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+
+/// Si pasar el mouse revela tramos y bloques Blur/Bone en Lectura (074; Brick nunca se revela).
+pub fn revelar_ofuscado_hover() -> bool {
+    REVELAR_OFUSCADO_HOVER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Activa o desactiva el revelado al pasar el mouse de Blur y Bone (074).
+pub fn set_revelar_ofuscado_hover(on: bool) {
+    REVELAR_OFUSCADO_HOVER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 /// Ancho máximo de la columna de texto.
 const COLUMN: i32 = 760;
 /// Con más bloques cambiados que esto, se rearma todo por tramos en lugar de reemplazar en el sitio.
@@ -185,6 +198,8 @@ struct Inner {
     spoiler_copias: RefCell<HashMap<String, String>>,
     /// Esquemas de fichas conocidos para ocultar su bloque YAML crudo en Lectura (071).
     esquemas_ficha: RefCell<Vec<orbital_vault::fichas::EsquemaFicha>>,
+    /// Tramo/bloque Blur o Bone actualmente revelado temporalmente por hover (074).
+    hover_ofuscado: RefCell<Option<String>>,
 }
 
 #[derive(Clone)]
@@ -278,6 +293,7 @@ impl Reader {
             spoiler_tags: RefCell::new(Vec::new()),
             spoiler_copias: RefCell::new(HashMap::new()),
             esquemas_ficha: RefCell::new(orbital_vault::fichas::esquemas_predeterminados()),
+            hover_ofuscado: RefCell::new(None),
         }));
         this.create_tags();
         // Tooltip de notas al pie (012, US1): si el mouse está sobre una referencia, muestra
@@ -402,6 +418,7 @@ impl Reader {
         i.replegado.set(i.replegado.get() + 1);
         i.alternados.borrow_mut().clear();
         i.clave_de.borrow_mut().clear();
+        *i.hover_ofuscado.borrow_mut() = None;
         i.hay_formulas.set(false);
         let table = self.buffer().tag_table();
         for b in i.blocks.borrow_mut().drain(..) {
@@ -504,6 +521,49 @@ impl Reader {
         }
         self.0.view.queue_draw();
         visible
+    }
+
+    /// Revela temporalmente un tramo/bloque Blur o Bone mientras el mouse está encima (074).
+    pub(super) fn actualizar_hover_ofuscado(&self, nuevo: Option<String>) {
+        let nuevo = if revelar_ofuscado_hover() {
+            nuevo
+        } else {
+            None
+        };
+        if *self.0.hover_ofuscado.borrow() == nuevo {
+            return;
+        }
+        let anterior = self.0.hover_ofuscado.borrow_mut().take();
+        let table = self.buffer().tag_table();
+        let mut cambio = false;
+        if let Some(prev) = anterior
+            && !self.0.spoilers_visible.get()
+        {
+            if let Some(t) = table.lookup(&prev) {
+                t.set_invisible(true);
+                cambio = true;
+            }
+            if let Some(tm) = table.lookup(&format!("{prev}-mostrar")) {
+                tm.set_invisible(false);
+                cambio = true;
+            }
+        }
+        if let Some(n) = nuevo {
+            // Solo activar hover si el tramo estaba oculto (si ya se abrió con clic, dejarlo).
+            if let Some(t) = table.lookup(&n)
+                && t.is_invisible()
+            {
+                t.set_invisible(false);
+                if let Some(tm) = table.lookup(&format!("{n}-mostrar")) {
+                    tm.set_invisible(true);
+                }
+                *self.0.hover_ofuscado.borrow_mut() = Some(n);
+                cambio = true;
+            }
+        }
+        if cambio {
+            self.0.view.queue_draw();
+        }
     }
 
     /// Un widget anclado que sigue el ancho de la columna (sin fijar un mínimo mayor que el panel).

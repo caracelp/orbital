@@ -305,6 +305,7 @@ impl Window {
         editor::arrastrar::set_estilo(editor::arrastrar::EstiloManija::desde_clave(
             &state.block_handle_style,
         ));
+        editor::reader::set_revelar_ofuscado_hover(!state.disable_blur_hover);
         // Valores por defecto de la tabla de contenidos (035).
         editor::reader::set_toc_defaults(state.toc.clone());
         // Y los del índice por etiqueta (036).

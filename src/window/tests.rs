@@ -3190,4 +3190,46 @@ dibujo: true
             let _ = std::fs::remove_dir_all(&root);
         });
     }
+
+    /// 074: Ofuscación y redacción visual (Blur, Brick, Bone) en Lectura y exportación HTML.
+    #[test]
+    #[ignore = "requiere GTK/DBus; tools/pruebas-gtk.sh"]
+    fn ofuscar_texto_blur_brick_bone_y_exportacion() {
+        let app = app("Ofuscar074");
+        glib::MainContext::default().block_on(async {
+            let root = std::env::temp_dir()
+                .join(format!("orbital-074-blur-{}", glib::uuid_string_random()));
+            std::fs::create_dir_all(root.join("wiki")).unwrap();
+            let nota = "---\ntitle: Secreto\n---\n\nLinea con `~{difuminado}`, `~[censurado]` y `~(barra)`.\n\n```blur\nlinea secreta 1\nlinea secreta 2\n```\n\n```blur-brick\nclave-123\n```\n";
+            std::fs::write(root.join("wiki/Secreto.md"), nota).unwrap();
+
+            let w = Window::new(&app);
+            w.present();
+            w.open_path(root.clone()).await;
+            esperar("bóveda cargada", || w.0.vault.borrow().is_some()).await;
+            w.show_path("wiki/Secreto.md");
+            esperar("Secreto abierto", || {
+                w.0.code_editor
+                    .current_path()
+                    .as_ref()
+                    .map(RelPath::as_str)
+                    == Some("wiki/Secreto.md")
+            })
+            .await;
+            w.0.code_editor.set_view(crate::editor::View::Lectura);
+            // Toggle global revela Blur y Bone, pero Brick jamás revela el texto real.
+            assert!(w.0.code_editor.alternar_spoilers());
+
+            let html = crate::export::html_md_con(nota, "Secreto", &crate::export::Medios::default());
+            assert!(html.contains("<span class=\"orbital-blur\">difuminado</span>"));
+            assert!(html.contains("<span class=\"orbital-brick\">█████████</span>"));
+            assert!(!html.contains("censurado"));
+            assert!(html.contains("<span class=\"orbital-bone\">barra</span>"));
+            assert!(html.contains("orbital-ofuscado-bloque orbital-blur"));
+            assert!(!html.contains("clave-123"));
+
+            w.0.window.destroy();
+            let _ = std::fs::remove_dir_all(&root);
+        });
+    }
 }
