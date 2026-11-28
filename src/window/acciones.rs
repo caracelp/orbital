@@ -307,6 +307,12 @@ impl Window {
             simple("hermano-siguiente", |w| {
                 w.0.code_editor.saltar_hermano_lista(false);
             }),
+            simple("insertar-columnas-2", |w| {
+                w.0.code_editor.insertar_columnas(2);
+            }),
+            simple("insertar-columnas-3", |w| {
+                w.0.code_editor.insertar_columnas(3);
+            }),
             gio::ActionEntry::builder("alternar-carpeta-plantillas-de")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate({
@@ -680,6 +686,18 @@ impl Window {
             "Saltar al ítem hermano siguiente",
             "hermano-siguiente",
             Some("Alt+Mayús+Abajo"),
+            true,
+        ),
+        (
+            "Insertar bloque de columnas (2 columnas)",
+            "insertar-columnas-2",
+            None,
+            true,
+        ),
+        (
+            "Insertar bloque de columnas (3 columnas)",
+            "insertar-columnas-3",
+            None,
             true,
         ),
         ("Archivar la nota", "archive", Some("Ctrl+Mayús+A"), true),

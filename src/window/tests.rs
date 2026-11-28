@@ -3232,4 +3232,41 @@ dibujo: true
             let _ = std::fs::remove_dir_all(&root);
         });
     }
+
+    /// 076 + 077: Tablas extendidas (`sheet` / `<` / `^`) y Columnas (`> [!col]` / ```` ```col ````).
+    #[test]
+    #[ignore = "requiere GTK/DBus; tools/pruebas-gtk.sh"]
+    fn tablas_extendidas_y_columnas_flujo_completo() {
+        let app = app("TablasCol077");
+        glib::MainContext::default().block_on(async {
+            let root = std::env::temp_dir()
+                .join(format!("orbital-077-col-{}", glib::uuid_string_random()));
+            std::fs::create_dir_all(root.join("wiki")).unwrap();
+            let nota = "---\ntitle: Diseno\n---\n\n> [!col]\n>> [!col-md]\n>> Izquierda\n>\n>> [!col-md-2]\n>> Derecha\n\n| A | - | B | C |\n| - | - | - | - |\n| X | - | Uno | < |\n";
+            std::fs::write(root.join("wiki/Diseno.md"), nota).unwrap();
+
+            let w = Window::new(&app);
+            w.present();
+            w.open_path(root.clone()).await;
+            esperar("bóveda cargada", || w.0.vault.borrow().is_some()).await;
+            w.show_path("wiki/Diseno.md");
+            esperar("Diseno abierto", || {
+                w.0.code_editor
+                    .current_path()
+                    .as_ref()
+                    .map(RelPath::as_str)
+                    == Some("wiki/Diseno.md")
+            })
+            .await;
+            w.0.code_editor.set_view(crate::editor::View::Lectura);
+
+            let html = crate::export::html_md_con(nota, "Diseno", &crate::export::Medios::default());
+            assert!(html.contains("orbital-columnas"));
+            assert!(html.contains("flex:2 1 180px;"));
+            assert!(html.contains("colspan=\"2\""));
+
+            w.0.window.destroy();
+            let _ = std::fs::remove_dir_all(&root);
+        });
+    }
 }

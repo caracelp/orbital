@@ -1161,6 +1161,14 @@ Extensión compatible sobre las tablas GFM estándar (sin afectar a las tablas c
 - **Cabeceras verticales**: una columna hecha solo de guiones (`| - |` / `| --- |`) convierte las columnas a su izquierda en encabezados verticales.
 - **Estilos inline y bloques ` ```sheet `**: en tablas normales se pueden estilizar celdas con `dato ~ { color: "#ff8cc6", backgroundColor: "#2a2030", text-align: "right" }`. En un bloque ` ```sheet ` se pueden declarar `classes: { c1: { ... } }` arriba de `---` y aplicar `~ .c1` a celdas, columnas (en el separador horizontal), filas (en el separador vertical) o a la tabla completa (`--- ~ { ... }`). Se renderizan con grilla nativa (`colspan`/`rowspan`) y se exportan fielmente a HTML.
 
+## Columnas en notas
+
+Soporta tres sintaxis 100 % Markdown (compatibles con *Obsidian Columns*) con renderizado proporcional en Lectura y Flexbox en exportación HTML:
+
+- **Callouts**: `> [!col]` con columnas `>> [!col-md]` o con ancho proporcional `>> [!col-md-2]`, `>> [!col-md-2.5]`… (admite columnas anidadas).
+- **Codeblocks**: ` ````col ` con subbloques ` ```col-md `, cabecera opcional antes de `===` (`flexGrow`, `textAlign`, `height=shortest|<px>`, `borderColor`, `borderStyle`, `borderWidth`, `borderRadius`, `borderPadding`) y filas múltiples separadas por `===`.
+- **Listas**: `- !!!col` con pesos numéricos por columna.
+
 ## Autocompletado inteligente y diccionarios
 
 - En vista Código (Markdown), Orbital sugiere automáticamente al escribir palabras de ≥ 3 letras:

@@ -96,7 +96,11 @@ impl Reader {
                 buf.insert(end, "\n");
             }
             BlockKind::List { start, items } => {
-                self.render_lista(s, end, *start, items, depth, &base, false);
+                if let Some(g) = orbital_vault::columnas::desde_lista(items) {
+                    self.render_columnas(s, end, &g);
+                } else {
+                    self.render_lista(s, end, *start, items, depth, &base, false);
+                }
             }
             BlockKind::Quote(body) => {
                 for sub in body {
@@ -112,12 +116,29 @@ impl Reader {
                 title,
                 folded,
                 body,
-            } => self.callout(s, end, kind, title, *folded, body, depth, b.source.start),
+            } => {
+                if let Some(g) = orbital_vault::columnas::desde_callout(kind, body) {
+                    self.render_columnas(s, end, &g);
+                } else {
+                    self.callout(s, end, kind, title, *folded, body, depth, b.source.start);
+                }
+            }
             BlockKind::Code { lang, text } if lang == "grafico" => {
                 self.grafico(s, end, text, &base)
             }
             BlockKind::Code { lang, text } if lang == "mermaid" => {
                 self.diagrama(s, end, text, &base)
+            }
+            BlockKind::Code { lang, text } if lang.eq_ignore_ascii_case("col") => {
+                if let Some(g) = orbital_vault::columnas::desde_codeblock(text) {
+                    self.render_columnas(s, end, &g);
+                } else {
+                    let mut tags = base.clone();
+                    tags.extend(table.lookup("codeblock"));
+                    let refs: Vec<&gtk::TextTag> = tags.iter().collect();
+                    buf.insert_with_tags(end, text.strip_suffix('\n').unwrap_or(text), &refs);
+                    buf.insert(end, "\n\n");
+                }
             }
             BlockKind::Code { lang, text } if lang.eq_ignore_ascii_case("sheet") => {
                 if let Some(ext) = orbital_vault::hojas::parsear_bloque_sheet(text) {
@@ -1140,6 +1161,227 @@ impl Reader {
             .build();
         table.add(&t);
         t
+    }
+
+    /// Renderiza un diseño multi-columna (`> [!col]`, ```` ```col ```` o `- !!!col`, 077) con
+    /// anchos proporcionales y soporte para columnas anidadas.
+    fn render_columnas(
+        &self,
+        s: &RenderState,
+        end: &mut gtk::TextIter,
+        grupo: &orbital_vault::columnas::GrupoColumnas,
+    ) {
+        let cont = self.construir_widget_columnas(grupo);
+        let w: gtk::Widget = cont.upcast();
+        self.track_wide(&w);
+        self.anchor(s, end, w);
+        s.buffer.insert(end, "\n\n");
+    }
+
+    fn construir_widget_columnas(
+        &self,
+        grupo: &orbital_vault::columnas::GrupoColumnas,
+    ) -> gtk::Box {
+        use orbital_vault::columnas::{AlineacionColumna, AlturaColumna};
+        let outer = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(10)
+            .css_classes(["orbital-columnas"])
+            .build();
+        outer.update_property(&[gtk::accessible::Property::Label("Bloque de columnas")]);
+
+        for fila in &grupo.filas {
+            let grid = gtk::Grid::builder()
+                .column_spacing(10)
+                .row_spacing(10)
+                .column_homogeneous(true)
+                .hexpand(true)
+                .build();
+            let mut x_col = 0i32;
+            for col in fila {
+                let unidades = (col.opciones.flex_grow * 2.0).round().clamp(1.0, 24.0) as i32;
+                let al = col.opciones.alineacion.or(grupo.opciones.alineacion);
+                let xalign = match al {
+                    Some(AlineacionColumna::Centro) => 0.5,
+                    Some(AlineacionColumna::Fin) => 1.0,
+                    _ => 0.0,
+                };
+                let justify = match al {
+                    Some(AlineacionColumna::Centro) => gtk::Justification::Center,
+                    Some(AlineacionColumna::Fin) => gtk::Justification::Right,
+                    Some(AlineacionColumna::Justificado) => gtk::Justification::Fill,
+                    _ => gtk::Justification::Left,
+                };
+                let inner = gtk::Box::builder()
+                    .orientation(gtk::Orientation::Vertical)
+                    .spacing(6)
+                    .hexpand(true)
+                    .css_classes(["orbital-columna"])
+                    .build();
+                self.poblar_bloques_columna(&inner, &col.bloques, xalign, justify);
+
+                let altura = col.opciones.altura.or(grupo.opciones.altura);
+                let widget_col: gtk::Widget = match altura {
+                    Some(AlturaColumna::Px(px)) => gtk::ScrolledWindow::builder()
+                        .hscrollbar_policy(gtk::PolicyType::Never)
+                        .vscrollbar_policy(gtk::PolicyType::Automatic)
+                        .max_content_height(i32::from(px))
+                        .propagate_natural_height(true)
+                        .child(&inner)
+                        .build()
+                        .upcast(),
+                    _ => inner.upcast(),
+                };
+                grid.attach(&widget_col, x_col, 0, unidades, 1);
+                x_col += unidades;
+            }
+            outer.append(&grid);
+        }
+        outer
+    }
+
+    fn poblar_bloques_columna(
+        &self,
+        caja: &gtk::Box,
+        bloques: &[Block],
+        xalign: f32,
+        justify: gtk::Justification,
+    ) {
+        let tiene_link = self.0.on_link.borrow().is_some();
+        for b in bloques {
+            match &b.kind {
+                BlockKind::Heading { level, inlines } => {
+                    let texto = plain_text(inlines);
+                    let clase = match level {
+                        1 => "title-2",
+                        2 => "title-3",
+                        _ => "heading",
+                    };
+                    let lbl = gtk::Label::builder()
+                        .label(&texto)
+                        .xalign(xalign)
+                        .justify(justify)
+                        .wrap(true)
+                        .selectable(true)
+                        .css_classes([clase])
+                        .build();
+                    caja.append(&lbl);
+                }
+                BlockKind::Paragraph(inls) => {
+                    let markup = inlines_a_pango(inls);
+                    let lbl = gtk::Label::builder()
+                        .use_markup(true)
+                        .label(&markup)
+                        .xalign(xalign)
+                        .justify(justify)
+                        .wrap(true)
+                        .wrap_mode(pango::WrapMode::WordChar)
+                        .selectable(true)
+                        .build();
+                    if tiene_link {
+                        let cb = self.clone();
+                        lbl.connect_activate_link(move |_, uri| {
+                            if let Some(f) = cb.0.on_link.borrow().as_ref() {
+                                f(uri);
+                            }
+                            glib::Propagation::Stop
+                        });
+                    }
+                    caja.append(&lbl);
+                }
+                BlockKind::List { start, items } => {
+                    if let Some(g) = orbital_vault::columnas::desde_lista(items) {
+                        caja.append(&self.construir_widget_columnas(&g));
+                        continue;
+                    }
+                    for (idx, it) in items.iter().enumerate() {
+                        let pref = match start {
+                            Some(st) => format!("{}. ", st + idx as u64),
+                            None => "• ".to_owned(),
+                        };
+                        let texto = it
+                            .blocks
+                            .first()
+                            .and_then(|sb| match &sb.kind {
+                                BlockKind::Paragraph(inls) => Some(inlines_a_pango(inls)),
+                                _ => None,
+                            })
+                            .unwrap_or_default();
+                        let lbl = gtk::Label::builder()
+                            .use_markup(true)
+                            .label(format!("{pref}{texto}"))
+                            .xalign(xalign)
+                            .justify(justify)
+                            .wrap(true)
+                            .selectable(true)
+                            .build();
+                        caja.append(&lbl);
+                    }
+                }
+                BlockKind::Callout {
+                    kind, title, body, ..
+                } => {
+                    if let Some(g) = orbital_vault::columnas::desde_callout(kind, body) {
+                        caja.append(&self.construir_widget_columnas(&g));
+                    } else {
+                        let sub = gtk::Box::builder()
+                            .orientation(gtk::Orientation::Vertical)
+                            .spacing(4)
+                            .css_classes(["card"])
+                            .margin_top(2)
+                            .margin_bottom(2)
+                            .build();
+                        let tit = gtk::Label::builder()
+                            .label(title)
+                            .xalign(0.0)
+                            .margin_top(6)
+                            .margin_start(8)
+                            .margin_end(8)
+                            .css_classes(["heading"])
+                            .build();
+                        sub.append(&tit);
+                        let inner = gtk::Box::builder()
+                            .orientation(gtk::Orientation::Vertical)
+                            .spacing(4)
+                            .margin_bottom(6)
+                            .margin_start(8)
+                            .margin_end(8)
+                            .build();
+                        self.poblar_bloques_columna(&inner, body, xalign, justify);
+                        sub.append(&inner);
+                        caja.append(&sub);
+                    }
+                }
+                BlockKind::Quote(body) => {
+                    let sub = gtk::Box::builder()
+                        .orientation(gtk::Orientation::Vertical)
+                        .spacing(4)
+                        .margin_start(10)
+                        .css_classes(["dim-label"])
+                        .build();
+                    self.poblar_bloques_columna(&sub, body, xalign, justify);
+                    caja.append(&sub);
+                }
+                BlockKind::Code { lang, text } => {
+                    if lang.eq_ignore_ascii_case("col")
+                        && let Some(g) = orbital_vault::columnas::desde_codeblock(text)
+                    {
+                        caja.append(&self.construir_widget_columnas(&g));
+                        continue;
+                    }
+                    let lbl = gtk::Label::builder()
+                        .label(text.trim_end_matches('\n'))
+                        .xalign(0.0)
+                        .wrap(true)
+                        .selectable(true)
+                        .css_classes(["monospace", "dim-label"])
+                        .build();
+                    caja.append(&lbl);
+                }
+                BlockKind::Rule => caja.append(&gtk::Separator::new(gtk::Orientation::Horizontal)),
+                _ => {}
+            }
+        }
     }
 
     /// Renderiza una tabla extendida (`colspan`/`rowspan`, cabeceras verticales, estilos o bloque
@@ -2237,6 +2479,46 @@ pub(super) fn pintar_codigo(
         b.set_offset(inicio + t.fin as i32);
         buf.apply_tag(tag, &a, &b);
     }
+}
+
+/// Convierte una secuencia de [`Inline`] a Pango Markup para widgets de columnas (077).
+fn inlines_a_pango(inlines: &[Inline]) -> String {
+    let mut out = String::new();
+    for inl in inlines {
+        match inl {
+            Inline::Text(t) => out.push_str(glib::markup_escape_text(t).as_str()),
+            Inline::Code(c) => {
+                out.push_str("<tt>");
+                out.push_str(glib::markup_escape_text(c).as_str());
+                out.push_str("</tt>");
+            }
+            Inline::Strong(c) => {
+                out.push_str("<b>");
+                out.push_str(&inlines_a_pango(c));
+                out.push_str("</b>");
+            }
+            Inline::Emph(c) => {
+                out.push_str("<i>");
+                out.push_str(&inlines_a_pango(c));
+                out.push_str("</i>");
+            }
+            Inline::Strike(c) => {
+                out.push_str("<s>");
+                out.push_str(&inlines_a_pango(c));
+                out.push_str("</s>");
+            }
+            Inline::Link { url, children } => {
+                out.push_str(&format!(
+                    "<a href=\"{}\">{}</a>",
+                    glib::markup_escape_text(url),
+                    inlines_a_pango(children)
+                ));
+            }
+            Inline::SoftBreak | Inline::HardBreak => out.push('\n'),
+            _ => {}
+        }
+    }
+    out
 }
 
 pub(super) struct RenderState {
