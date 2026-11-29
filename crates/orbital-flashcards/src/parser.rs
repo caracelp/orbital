@@ -11,6 +11,8 @@
 //! - **Sintaxis rápida en línea**: `¿Pregunta? :: Respuesta` y `Término ::: Definición` (doble),
 //!   sin colisionar con campos de metadatos `clave:: valor` de Orbital.
 
+use crate::oclusion::{CajaOclusion, DatosOclusion, parsear_linea_caja};
+
 /// Tipo de interacción de la tarjeta en sesión de repaso.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TipoTarjeta {
@@ -19,6 +21,7 @@ pub enum TipoTarjeta {
     Cloze,
     Escribir,
     Feynman,
+    Oclusion,
 }
 
 impl TipoTarjeta {
@@ -29,12 +32,13 @@ impl TipoTarjeta {
             Self::Cloze => "Hueco (Cloze)",
             Self::Escribir => "Escribir",
             Self::Feynman => "Feynman",
+            Self::Oclusion => "Oclusión de imagen",
         }
     }
 }
 
 /// Tarjeta lista para estudiar, extraída de una nota Markdown de la bóveda.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Tarjeta {
     /// Identificador único estable (ej. `fc-001`, `fc-001#b`, `fc-001#c2`, o `auto-…`).
     pub id: String,
@@ -46,6 +50,8 @@ pub struct Tarjeta {
     pub pista: Option<String>,
     /// Puntos clave (`- [ ] ...`) detectados en el reverso para modo Feynman / checklist.
     pub puntos_clave: Vec<String>,
+    /// Datos de cajas normalizadas si la tarjeta es de tipo `Oclusion` (`024b`).
+    pub oclusion: Option<DatosOclusion>,
     /// Ruta relativa de la nota madre en la bóveda (ej. `wiki/algebra.md`).
     pub ruta_nota: String,
     /// Carpeta padre de la nota (ej. `wiki/matematica`).
@@ -144,29 +150,38 @@ fn extraer_puntos_clave(reverso: &str) -> Vec<String> {
         .collect()
 }
 
-/// Atributos parseados del renglón de apertura `:::flashcard id=... tipo=... mazo=... tags=...`.
+/// Atributos parseados del renglón de apertura `:::flashcard` / `:::cloze` / `:::oclusion`.
 #[derive(Default)]
 struct AtributosApertura {
     id: Option<String>,
     tipo: Option<String>,
     mazo: Option<String>,
+    imagen: Option<String>,
     tags: Vec<String>,
     es_cloze_bloque: bool,
+    es_oclusion_bloque: bool,
 }
 
 fn parsear_apertura(renglon: &str) -> Option<AtributosApertura> {
     let trim = renglon.trim();
-    let (resto, es_cloze_bloque) = if let Some(r) = trim.strip_prefix(":::flashcard") {
-        (r, false)
-    } else {
-        let r = trim.strip_prefix(":::cloze")?;
-        (r, true)
-    };
+    let (resto, es_cloze_bloque, es_oclusion_bloque) =
+        if let Some(r) = trim.strip_prefix(":::flashcard") {
+            (r, false, false)
+        } else if let Some(r) = trim.strip_prefix(":::cloze") {
+            (r, true, false)
+        } else {
+            let r = trim
+                .strip_prefix(":::oclusion")
+                .or_else(|| trim.strip_prefix(":::oclusión"))
+                .or_else(|| trim.strip_prefix(":::occlusion"))?;
+            (r, false, true)
+        };
     if !resto.is_empty() && !resto.starts_with(char::is_whitespace) {
         return None;
     }
     let mut atr = AtributosApertura {
         es_cloze_bloque,
+        es_oclusion_bloque,
         ..Default::default()
     };
     // Parsear pares `clave=valor` soportando comillas simples/dobles.
@@ -198,6 +213,7 @@ fn parsear_apertura(renglon: &str) -> Option<AtributosApertura> {
                     atr.tipo = Some("doble".to_owned());
                 }
                 "mazo" | "deck" => atr.mazo = Some(valor.to_owned()),
+                "imagen" | "image" | "img" => atr.imagen = Some(valor.to_owned()),
                 "tags" | "etiquetas" => {
                     for t in valor.split(',') {
                         let tl = t.trim().trim_start_matches('#').to_lowercase();
@@ -451,6 +467,48 @@ pub fn extraer_tarjetas_nota(ruta_nota: &str, texto: &str) -> Vec<Tarjeta> {
                 }
                 let contexto = construir_contexto(&ultimo_encabezado, &lineas, i, fin_idx);
 
+                // ¿Es un bloque de oclusión de imagen (`:::oclusion imagen="..."`)?
+                if atr.es_oclusion_bloque {
+                    if let Some(imagen) = atr.imagen.clone() {
+                        let cajas: Vec<CajaOclusion> = lineas[i + 1..fin_idx]
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(k, l)| parsear_linea_caja(l, (k + 1) as u32))
+                            .collect();
+                        for (idx_caja, caja) in cajas.iter().enumerate() {
+                            let anv =
+                                format!("Identificá la región #{} en `{}`", caja.id_caja, imagen);
+                            let rev = if caja.etiqueta.is_empty() {
+                                format!("Región #{} revelada", caja.id_caja)
+                            } else {
+                                caja.etiqueta.clone()
+                            };
+                            out.push(Tarjeta {
+                                id: format!("{base_id}#o{}", caja.id_caja),
+                                grupo_hermanas: base_id.clone(),
+                                tipo: TipoTarjeta::Oclusion,
+                                anverso: anv,
+                                reverso: rev,
+                                pista: None,
+                                puntos_clave: Vec::new(),
+                                oclusion: Some(DatosOclusion {
+                                    imagen: imagen.clone(),
+                                    cajas: cajas.clone(),
+                                    caja_activa: idx_caja,
+                                }),
+                                ruta_nota: ruta_nota.to_owned(),
+                                carpeta: carpeta.clone(),
+                                mazo_explicito: atr.mazo.clone(),
+                                etiquetas: etiquetas.clone(),
+                                linea: num_linea,
+                                contexto: contexto.clone(),
+                            });
+                        }
+                    }
+                    i = fin_idx + 1;
+                    continue;
+                }
+
                 // ¿Contiene huecos Cloze?
                 let huecos = encontrar_clozes(&anverso_raw);
                 if atr.es_cloze_bloque || !huecos.is_empty() {
@@ -471,6 +529,7 @@ pub fn extraer_tarjetas_nota(ruta_nota: &str, texto: &str) -> Vec<Tarjeta> {
                             reverso: back,
                             pista: pista.clone(),
                             puntos_clave: Vec::new(),
+                            oclusion: None,
                             ruta_nota: ruta_nota.to_owned(),
                             carpeta: carpeta.clone(),
                             mazo_explicito: atr.mazo.clone(),
@@ -505,6 +564,7 @@ pub fn extraer_tarjetas_nota(ruta_nota: &str, texto: &str) -> Vec<Tarjeta> {
                         reverso: reverso_raw.clone(),
                         pista: pista.clone(),
                         puntos_clave: puntos.clone(),
+                        oclusion: None,
                         ruta_nota: ruta_nota.to_owned(),
                         carpeta: carpeta.clone(),
                         mazo_explicito: atr.mazo.clone(),
@@ -522,6 +582,7 @@ pub fn extraer_tarjetas_nota(ruta_nota: &str, texto: &str) -> Vec<Tarjeta> {
                             reverso: anverso_raw,
                             pista,
                             puntos_clave: Vec::new(),
+                            oclusion: None,
                             ruta_nota: ruta_nota.to_owned(),
                             carpeta: carpeta.clone(),
                             mazo_explicito: atr.mazo,
@@ -555,6 +616,7 @@ pub fn extraer_tarjetas_nota(ruta_nota: &str, texto: &str) -> Vec<Tarjeta> {
                         reverso: back,
                         pista: None,
                         puntos_clave: Vec::new(),
+                        oclusion: None,
                         ruta_nota: ruta_nota.to_owned(),
                         carpeta: carpeta.clone(),
                         mazo_explicito: None,
@@ -588,6 +650,7 @@ pub fn extraer_tarjetas_nota(ruta_nota: &str, texto: &str) -> Vec<Tarjeta> {
                 reverso: back.clone(),
                 pista: None,
                 puntos_clave: Vec::new(),
+                oclusion: None,
                 ruta_nota: ruta_nota.to_owned(),
                 carpeta: carpeta.clone(),
                 mazo_explicito: None,
@@ -604,6 +667,7 @@ pub fn extraer_tarjetas_nota(ruta_nota: &str, texto: &str) -> Vec<Tarjeta> {
                     reverso: front,
                     pista: None,
                     puntos_clave: Vec::new(),
+                    oclusion: None,
                     ruta_nota: ruta_nota.to_owned(),
                     carpeta: carpeta.clone(),
                     mazo_explicito: None,
