@@ -36,6 +36,11 @@ impl Window {
             self.refresh_panel_poesia();
             return;
         }
+        // Lógica y Falacias (022): analiza la argumentación de la nota abierta.
+        if i.panel.modo() == "logica" {
+            self.refresh_panel_falacias();
+            return;
+        }
         let Some(entry) = i.current_entry.borrow().clone() else {
             i.panel.set_nota(None);
             i.panel
@@ -230,6 +235,89 @@ impl Window {
         let texto = i.code_editor.text();
         let linea = i.code_editor.linea_cursor_actual();
         p.actualizar(&texto, linea);
+    }
+
+    /// Conecta el panel lateral «Lógica y Falacias» (022) recién al abrirlo por primera vez.
+    pub(super) fn setup_panel_falacias(&self) {
+        let weak = Rc::downgrade(&self.0);
+        self.0.panel.connect_falacias(move |p| {
+            let Some(i) = weak.upgrade() else { return };
+            let w = Window(i);
+
+            let weak_ir = Rc::downgrade(&w.0);
+            p.connect_saltar(move |linea, ini, fin| {
+                if let Some(inner) = weak_ir.upgrade() {
+                    inner
+                        .code_editor
+                        .seleccionar_hallazgo_falacia(linea, ini, fin);
+                }
+            });
+
+            let weak_desc = Rc::downgrade(&w.0);
+            p.connect_descartar(move |firma| {
+                if let Some(inner) = weak_desc.upgrade() {
+                    let win = Window(inner);
+                    win.0.code_editor.descartar_falacia(firma);
+                    win.refresh_panel_falacias();
+                }
+            });
+
+            let weak_ins = Rc::downgrade(&w.0);
+            p.connect_insertar(move || {
+                if let Some(inner) = weak_ins.upgrade() {
+                    let win = Window(inner);
+                    win.0.code_editor.insertar_bloque_argumento();
+                    win.refresh_panel_falacias();
+                }
+            });
+
+            let weak_sub = Rc::downgrade(&w.0);
+            p.connect_cambiar_subrayado(move || {
+                if let Some(inner) = weak_sub.upgrade() {
+                    inner.code_editor.refrescar_falacias();
+                }
+            });
+
+            let weak_ref = Rc::downgrade(&w.0);
+            p.connect_refrescar(move || {
+                if let Some(inner) = weak_ref.upgrade() {
+                    Window(inner).refresh_panel_falacias();
+                }
+            });
+
+            // Al editar la nota, actualizar el panel con una pausa solo si está a la vista.
+            let pendiente = Rc::new(Cell::new(0u64));
+            let weak_ed = Rc::downgrade(&w.0);
+            let pw = p.widget().downgrade();
+            w.0.code_editor.buffer().connect_changed(move |_| {
+                if !pw.upgrade().is_some_and(|w| w.is_mapped()) {
+                    return;
+                }
+                let n = pendiente.get() + 1;
+                pendiente.set(n);
+                let pendiente = pendiente.clone();
+                let weak_ed = weak_ed.clone();
+                glib::timeout_add_local_once(std::time::Duration::from_millis(320), move || {
+                    if pendiente.get() == n
+                        && let Some(inner) = weak_ed.upgrade()
+                    {
+                        Window(inner).refresh_panel_falacias();
+                    }
+                });
+            });
+        });
+    }
+
+    /// Refresca el panel «Lógica y Falacias» (022) con el contenido actual de la nota abierta.
+    pub(super) fn refresh_panel_falacias(&self) {
+        let i = &self.0;
+        let Some(p) = i.panel.falacias() else { return };
+        if !i.right_split.shows_sidebar() || i.panel.modo() != "logica" {
+            return;
+        }
+        let texto = i.code_editor.text();
+        let descartados = i.code_editor.falacias_descartadas();
+        p.actualizar(&texto, &descartados);
     }
 
     /// Calcula en segundo plano el vecindario N/S/O/E de la nota abierta (o de `centro_override`).

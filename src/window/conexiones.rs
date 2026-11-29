@@ -168,6 +168,7 @@ pub(super) fn conectar(this: &Window, app: &adw::Application) {
     this.setup_pestanas();
     this.setup_galeria_lateral();
     this.setup_panel_poesia();
+    this.setup_panel_falacias();
     {
         let weak = Rc::downgrade(&this.0);
         this.0.pie_boveda.connect_elegir(move |ruta| {

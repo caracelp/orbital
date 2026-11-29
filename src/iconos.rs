@@ -102,6 +102,11 @@ pub(crate) const TRAZOS: &[(&str, &str)] = &[
         "lirica",
         "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0zM21 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0z",
     ),
+    // Lógica y falacias (022): balanza de argumentación.
+    (
+        "logica",
+        "M12 3v18M5 7h14M6 7l-3 7h6l-3-7zM18 7l-3 7h6l-3-7zM8 21h8",
+    ),
     // Callouts de la vista formateada.
     ("callout-lapiz", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"),
     (

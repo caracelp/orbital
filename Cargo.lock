@@ -1270,6 +1270,7 @@ dependencies = [
  "libadwaita",
  "orbital-diagramas",
  "orbital-drive",
+ "orbital-falacias",
  "orbital-formulas",
  "orbital-graficos",
  "orbital-ortografia",
@@ -1304,6 +1305,10 @@ dependencies = [
  "similar",
  "soup3",
 ]
+
+[[package]]
+name = "orbital-falacias"
+version = "0.1.0"
 
 [[package]]
 name = "orbital-formulas"

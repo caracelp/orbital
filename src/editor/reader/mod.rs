@@ -774,6 +774,7 @@ mod dataview;
 mod diagramas;
 mod enlaces;
 mod etiquetas;
+mod falacias;
 mod formulas;
 mod galeria;
 mod generado;

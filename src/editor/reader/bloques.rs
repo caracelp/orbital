@@ -149,6 +149,9 @@ impl Reader {
                     .unwrap_or(orbital_poesia::ModoLirico::Poema);
                 self.render_lirica(s, end, modo, text, &base);
             }
+            BlockKind::Code { lang, text } if orbital_falacias::es_lenguaje_argumento(lang) => {
+                self.render_argumento(s, end, lang, text, &base);
+            }
             BlockKind::Code { lang, text } if lang.eq_ignore_ascii_case("col") => {
                 if let Some(g) = orbital_vault::columnas::desde_codeblock(text) {
                     self.render_columnas(s, end, &g);
