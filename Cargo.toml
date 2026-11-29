@@ -1,7 +1,7 @@
 [workspace]
-members = ["crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia", "crates/orbital-poesia", "crates/orbital-falacias"]
+members = ["crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia", "crates/orbital-poesia", "crates/orbital-falacias", "crates/orbital-flashcards"]
 # `cargo test`, `cargo clippy` y `cargo build` sin `-p` cubren la app y el núcleo.
-default-members = [".", "crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia", "crates/orbital-poesia", "crates/orbital-falacias"]
+default-members = [".", "crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia", "crates/orbital-poesia", "crates/orbital-falacias", "crates/orbital-flashcards"]
 resolver = "3"
 
 [package]
@@ -18,6 +18,7 @@ orbital-diagramas = { version = "0.1.0", path = "crates/orbital-diagramas" }
 # 061: sincronización con Google Drive (solo se usa si la bóveda está conectada).
 orbital-drive = { version = "0.1.0", path = "crates/orbital-drive" }
 orbital-falacias = { version = "0.1.0", path = "crates/orbital-falacias" }
+orbital-flashcards = { version = "0.1.0", path = "crates/orbital-flashcards" }
 orbital-formulas = { version = "0.1.0", path = "crates/orbital-formulas" }
 orbital-graficos = { version = "0.1.0", path = "crates/orbital-graficos" }
 orbital-ortografia = { version = "0.1.0", path = "crates/orbital-ortografia" }

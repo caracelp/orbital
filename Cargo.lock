@@ -1271,6 +1271,7 @@ dependencies = [
  "orbital-diagramas",
  "orbital-drive",
  "orbital-falacias",
+ "orbital-flashcards",
  "orbital-formulas",
  "orbital-graficos",
  "orbital-ortografia",
@@ -1308,6 +1309,10 @@ dependencies = [
 
 [[package]]
 name = "orbital-falacias"
+version = "0.1.0"
+
+[[package]]
+name = "orbital-flashcards"
 version = "0.1.0"
 
 [[package]]

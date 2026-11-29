@@ -717,6 +717,10 @@ impl Window {
                 w.ver_ramas_libres();
                 return;
             }
+            if clave == crate::pestanas::FLASHCARDS {
+                w.ver_flashcards();
+                return;
+            }
             w.guardar_estado_pestana();
             if let (Some(estado), Ok(path)) = (estado, RelPath::new(clave)) {
                 *w.0.estado_pendiente.borrow_mut() = Some((path, estado));
@@ -733,7 +737,8 @@ impl Window {
             if (clave == crate::pestanas::CONEXIONES
                 || clave == crate::pestanas::BRUJULA
                 || clave == crate::pestanas::MAPA_MENTAL
-                || clave == crate::pestanas::RAMAS_LIBRES)
+                || clave == crate::pestanas::RAMAS_LIBRES
+                || clave == crate::pestanas::FLASHCARDS)
                 && w.0.code_editor.current_path().is_some()
             {
                 // Quedó solo la nota del editor sin pestaña: se vuelve a ella.

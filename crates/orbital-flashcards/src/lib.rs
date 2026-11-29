@@ -1,0 +1,34 @@
+//! Motor offline de Flashcards y Repaso Espaciado (SRS) para Orbital (`024`).
+//!
+//! 100 % Rust puro, cero dependencias externas:
+//! - Algoritmos **FSRS-5** y **SM-2**.
+//! - Parser extendido de `:::flashcard` (`basica`, `doble`, `escribir`, `feynman`, pistas `???`),
+//!   **Cloze** `{{c1::…}}` y sintaxis rápida ` :: ` / ` ::: `.
+//! - Persistencia atómica en `.orbital/flashcards.yaml` sin ensuciar el Markdown de las notas.
+//! - **Topo-SRS por prerrequisitos** del grafo, **Planificador de Examen**, **Interleaving** y
+//!   estadísticas completas (heatmap, racha, pronóstico 30 días, retención).
+
+pub mod almacen;
+pub mod estadisticas;
+pub mod fsrs;
+pub mod mazos;
+pub mod parser;
+
+#[cfg(test)]
+mod tests;
+
+pub use almacen::AlmacenSrs;
+pub use estadisticas::{DistribucionMadurez, EstadisticasEstudio, calcular_estadisticas};
+pub use fsrs::{
+    AlgoritmoSrs, Calificacion, ConfigSrs, EstadoTarjeta, ProgramacionTarjeta, RegistroRepaso,
+    calificar, dia_actual_unix, formatear_intervalo, retrievability_fsrs, vista_previa_intervalos,
+};
+pub use mazos::{
+    AgrupacionMazo, EstadoExamen, ObjetivoExamen, PrerrequisitoNota, ResumenMazo,
+    construir_cola_estudio, construir_mazos, evaluar_examen, intercalar_por_nota,
+    tarjeta_pertenece_a_mazo, tarjetas_prerrequisito_refuerzo,
+};
+pub use parser::{
+    ResultadoEscritura, SegmentoDiff, Tarjeta, TipoTarjeta, comparar_respuesta_escrita,
+    extraer_tarjetas_nota, recomendar_calificacion_feynman,
+};
