@@ -200,6 +200,20 @@ impl Window {
             simple("cerrar-mapa-mental", Window::cerrar_mapa_mental),
             simple("ver-ramas-libres", Window::ver_ramas_libres),
             simple("cerrar-ramas-libres", Window::cerrar_ramas_libres),
+            simple("ver-flashcards", Window::ver_flashcards),
+            simple("cerrar-flashcards", Window::cerrar_flashcards),
+            simple("insertar-flashcard", |w| {
+                w.insertar_plantilla_flashcard("basica");
+            }),
+            simple("insertar-flashcard-doble", |w| {
+                w.insertar_plantilla_flashcard("doble");
+            }),
+            simple("insertar-flashcard-escribir", |w| {
+                w.insertar_plantilla_flashcard("escribir");
+            }),
+            simple("insertar-cloze", |w| {
+                w.insertar_plantilla_flashcard("cloze");
+            }),
             simple("estructurar-nota", Window::estructurar_nota_tres_partes),
             simple("historial", Window::historial),
             simple("ecuacion", |w| {
@@ -497,6 +511,7 @@ impl Window {
         app.set_accels_for_action("win.galeria-lateral", &["<Control><Alt>g"]);
         app.set_accels_for_action("win.panel-poesia", &["<Control><Alt>l"]);
         app.set_accels_for_action("win.panel-logica", &["<Control><Alt>a"]);
+        app.set_accels_for_action("win.ver-flashcards", &["<Control><Alt>r"]);
         app.set_accels_for_action("win.journal", &["<Control><Alt>d"]);
         app.set_accels_for_action("win.archive", &["<Control><Shift>a"]);
         app.set_accels_for_action("win.paste-image", &["<Control><Shift>v"]);
@@ -588,6 +603,10 @@ impl Window {
         section.add(adw::ShortcutsItem::new(
             "Lógica y Falacias en la barra derecha",
             "<Control><Alt>a",
+        ));
+        section.add(adw::ShortcutsItem::new(
+            "Flashcards y repaso espaciado (FSRS-5)",
+            "<Control><Alt>r",
         ));
         section.add(adw::ShortcutsItem::new("Diario de hoy", "<Control><Alt>d"));
         section.add(adw::ShortcutsItem::new(
@@ -990,6 +1009,36 @@ impl Window {
             "alternar-subrayado-falacias",
             None,
             false,
+        ),
+        (
+            "Flashcards: estudiar mazos (FSRS-5)",
+            "ver-flashcards",
+            Some("Ctrl+Alt+R"),
+            false,
+        ),
+        (
+            "Flashcards: insertar tarjeta básica (:::flashcard)",
+            "insertar-flashcard",
+            None,
+            true,
+        ),
+        (
+            "Flashcards: insertar tarjeta bidireccional (tipo=doble)",
+            "insertar-flashcard-doble",
+            None,
+            true,
+        ),
+        (
+            "Flashcards: insertar tarjeta para escribir (tipo=escribir)",
+            "insertar-flashcard-escribir",
+            None,
+            true,
+        ),
+        (
+            "Flashcards: insertar hueco Cloze ({{c1::…}})",
+            "insertar-cloze",
+            None,
+            true,
         ),
         ("Crear carpeta", "new-folder", None, false),
         ("Cambiar el orden del explorador", "sort-tree", None, false),

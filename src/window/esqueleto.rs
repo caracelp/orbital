@@ -134,6 +134,9 @@ pub(super) fn construir_esqueleto(
     let brujula_btn = crate::iconos::boton("brujula", "Brújula");
     brujula_btn.set_action_name(Some("win.ver-brujula"));
     rail.append(&brujula_btn);
+    let fc_btn = crate::iconos::boton("tarjetas", "Flashcards y repaso espaciado (Ctrl+Alt+R)");
+    fc_btn.set_action_name(Some("win.ver-flashcards"));
+    rail.append(&fc_btn);
     // Habilitar el botón Canva del riel (038).
     let mut hijo_riel = rail.first_child();
     while let Some(w) = hijo_riel {

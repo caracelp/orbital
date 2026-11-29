@@ -41,6 +41,7 @@ mod esqueleto;
 mod explorador;
 mod externos;
 mod fichas;
+mod flashcards;
 mod galeria_lateral;
 #[cfg(test)]
 mod galeria_lateral_tests;
@@ -86,6 +87,7 @@ struct Inner {
     content_stack: gtk::Stack,
     code_editor: Editor,
     base_panel: std::cell::OnceCell<crate::bases::BasePanel>,
+    flashcards_panel: std::cell::OnceCell<crate::flashcards::VistaFlashcards>,
     base_document: RefCell<Option<(RelPath, u64)>>,
     base_generation: Cell<u64>,
     /// Subtítulo de la nota sin el estado del guardado.
@@ -396,6 +398,7 @@ impl Window {
             content_stack,
             code_editor,
             base_panel: std::cell::OnceCell::new(),
+            flashcards_panel: std::cell::OnceCell::new(),
             base_document: RefCell::new(None),
             base_generation: Cell::new(0),
             subtitle_base: RefCell::new(String::new()),

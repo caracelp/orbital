@@ -10,6 +10,7 @@ mod editor;
 mod export;
 mod falacias_panel;
 mod ficha;
+mod flashcards;
 mod formulas;
 mod galeria;
 mod galeria_lateral;
