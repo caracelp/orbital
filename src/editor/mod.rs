@@ -23,6 +23,10 @@ mod ecuacion;
 mod ecuaciones_tests;
 mod edicion_visual;
 mod enfoque;
+pub mod falacias;
+#[cfg(test)]
+#[path = "falacias_tests.rs"]
+mod falacias_tests;
 pub mod find;
 mod flechas;
 #[cfg(test)]
@@ -319,6 +323,10 @@ struct Inner {
     on_ortografia: RefCell<Option<ortografia::OrtografiaFn>>,
     /// Resaltado de rimas en vivo dentro de ` ```poema ` / ` ```letra ` (020a).
     poesia_gen: Cell<u64>,
+    /// Subrayado opcional de falacias en Código (022, apagado por defecto).
+    falacias_gen: Cell<u64>,
+    falacias_rangos: RefCell<Vec<(i32, i32, String)>>,
+    falacias_descartadas: RefCell<std::collections::HashSet<String>>,
 }
 
 /// El editor de la nota abierta.
@@ -561,6 +569,9 @@ impl Editor {
                 ortografia_popover: RefCell::new(None),
                 on_ortografia: RefCell::new(None),
                 poesia_gen: Cell::new(0),
+                falacias_gen: Cell::new(0),
+                falacias_rangos: RefCell::new(Vec::new()),
+                falacias_descartadas: RefCell::new(std::collections::HashSet::new()),
             }
         }));
         let key_ctrl = gtk::EventControllerKey::new();
@@ -903,6 +914,7 @@ impl Editor {
         this.setup_arrastrar();
         this.setup_ortografia();
         this.setup_poesia();
+        this.setup_falacias();
         let weak = Rc::downgrade(&this.0);
         this.0.reader.set_on_plegar(move |linea| {
             if let Some(i) = weak.upgrade() {

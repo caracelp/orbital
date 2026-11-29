@@ -14,6 +14,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::editor::right_sidebar::RightSidebar;
+use crate::falacias_panel::PanelFalacias;
 use crate::galeria_lateral::GaleriaLateral;
 use crate::grafo::{GrafoDatos, VistaGrafo};
 use crate::poesia_panel::PanelPoesia;
@@ -31,6 +32,7 @@ type ModoFn = Box<dyn Fn(&str)>;
 type AbrirFn = Box<dyn Fn(&str)>;
 type CrearGaleriaFn = Box<dyn Fn(&GaleriaLateral)>;
 type CrearPoesiaFn = Box<dyn Fn(&PanelPoesia)>;
+type CrearFalaciasFn = Box<dyn Fn(&PanelFalacias)>;
 
 struct Inner {
     root: gtk::Box,
@@ -53,6 +55,10 @@ struct Inner {
     poesia: RefCell<Option<PanelPoesia>>,
     al_crear_poesia: RefCell<Option<CrearPoesiaFn>>,
     boton_poesia: gtk::ToggleButton,
+    /// Panel de Lógica y Falacias (022), creado recién al abrirlo por primera vez.
+    falacias: RefCell<Option<PanelFalacias>>,
+    al_crear_falacias: RefCell<Option<CrearFalaciasFn>>,
+    boton_falacias: gtk::ToggleButton,
 }
 
 #[derive(Clone)]
@@ -112,16 +118,19 @@ impl PanelDerecho {
         let b_graf = crate::iconos::boton_alternable("estrella", "Grafo de conexiones");
         let b_gal = crate::iconos::boton_alternable("tipo-imagen", "Galería de la nota");
         let b_poe = crate::iconos::boton_alternable("lirica", "Poesía y Rap");
+        let b_log = crate::iconos::boton_alternable("logica", "Lógica y Falacias");
         b_ctx.set_group(Some(&b_prop));
         b_graf.set_group(Some(&b_prop));
         b_gal.set_group(Some(&b_prop));
         b_poe.set_group(Some(&b_prop));
+        b_log.set_group(Some(&b_prop));
         b_prop.set_active(true);
         cabecera.append(&b_prop);
         cabecera.append(&b_ctx);
         cabecera.append(&b_graf);
         cabecera.append(&b_gal);
         cabecera.append(&b_poe);
+        cabecera.append(&b_log);
 
         // Propiedades: metadatos y etiquetas.
         let valores: [gtk::Label; 4] = std::array::from_fn(|_| {
@@ -267,6 +276,9 @@ impl PanelDerecho {
             poesia: RefCell::new(None),
             al_crear_poesia: RefCell::new(None),
             boton_poesia: b_poe.clone(),
+            falacias: RefCell::new(None),
+            al_crear_falacias: RefCell::new(None),
+            boton_falacias: b_log.clone(),
         }));
         for (idx, b) in this.0.botones_saltos.iter().enumerate() {
             let n_saltos = (idx + 1) as u8;
@@ -287,6 +299,7 @@ impl PanelDerecho {
             (b_graf, "grafo"),
             (b_gal, "galeria"),
             (b_poe, "lirica"),
+            (b_log, "logica"),
         ] {
             let weak = Rc::downgrade(&this.0);
             b.connect_toggled(move |b| {
@@ -307,6 +320,14 @@ impl PanelDerecho {
                         *i.poesia.borrow_mut() = Some(p.clone());
                         if let Some(f) = i.al_crear_poesia.borrow().as_ref() {
                             f(&p);
+                        }
+                    }
+                    if modo == "logica" && i.falacias.borrow().is_none() {
+                        let fpanel = PanelFalacias::new();
+                        i.stack.add_named(fpanel.widget(), Some("logica"));
+                        *i.falacias.borrow_mut() = Some(fpanel.clone());
+                        if let Some(f) = i.al_crear_falacias.borrow().as_ref() {
+                            f(&fpanel);
                         }
                     }
                     let pagina = {
@@ -369,6 +390,21 @@ impl PanelDerecho {
         self.0.boton_poesia.set_active(true);
     }
 
+    /// El panel de Lógica y Falacias (022), si ya se abrió alguna vez.
+    pub fn falacias(&self) -> Option<PanelFalacias> {
+        self.0.falacias.borrow().clone()
+    }
+
+    /// Conecta la inicialización perezosa del panel de Lógica y Falacias (022).
+    pub fn connect_falacias(&self, f: impl Fn(&PanelFalacias) + 'static) {
+        *self.0.al_crear_falacias.borrow_mut() = Some(Box::new(f));
+    }
+
+    /// Muestra el modo «Lógica y Falacias» en la barra derecha.
+    pub fn mostrar_falacias(&self) {
+        self.0.boton_falacias.set_active(true);
+    }
+
     /// Modo a la vista: `propiedades`, `contexto`, `grafo` o `galeria`.
     pub fn modo(&self) -> String {
         self.0
@@ -393,9 +429,16 @@ impl PanelDerecho {
     /// Elige un modo como lo haría la usuaria (para las pruebas y capturas).
     #[cfg(test)]
     pub fn set_modo(&self, modo: &str) {
-        let indice = ["propiedades", "contexto", "grafo", "galeria", "lirica"]
-            .iter()
-            .position(|m| *m == modo);
+        let indice = [
+            "propiedades",
+            "contexto",
+            "grafo",
+            "galeria",
+            "lirica",
+            "logica",
+        ]
+        .iter()
+        .position(|m| *m == modo);
         let mut hijo = self.0.root.first_child().and_then(|c| c.first_child());
         let mut n = 0;
         while let Some(w) = hijo {

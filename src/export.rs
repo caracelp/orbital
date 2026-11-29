@@ -76,7 +76,14 @@ border-radius:4px;padding:0 0.25em;margin-right:0.35em;font-size:0.88em;vertical
 .orbital-rima-4{background:#ffe0bf;border-radius:3px;padding:0 2px}\
 .orbital-rima-5{background:#e5dbff;border-radius:3px;padding:0 2px}\
 .orbital-rima-6{background:#cff7f6;border-radius:3px;padding:0 2px}\
-.orbital-rima-7{background:#ffd6df;border-radius:3px;padding:0 2px}";
+.orbital-rima-7{background:#ffd6df;border-radius:3px;padding:0 2px}\
+.orbital-arg{margin:1em 0;border-left:4px solid #b8467c;border-radius:6px;background:#f8f7fb;padding:0.75em 1em}\
+.orbital-arg-cab{font-weight:700;font-size:0.88em;color:#b8467c;margin-bottom:0.5em}\
+.orbital-arg-fila{margin:0.22em 0;line-height:1.5}\
+.orbital-arg-rol{display:inline-block;font-size:0.74em;font-weight:700;padding:0.05em 0.4em;border-radius:4px;background:#ece6f2;color:#4a2540;margin-right:0.4em}\
+.orbital-arg-valido{margin-top:0.45em;font-size:0.86em;color:#1b6e35;font-weight:600}\
+.orbital-arg-alerta{margin-top:0.45em;font-size:0.86em;color:#a82040;font-weight:600}\
+.orbital-arg-pregunta{margin:0.15em 0 0.35em 1.1em;font-size:0.83em;color:#55555c}";
 
 /// Título de la página: el título de la nota (frontmatter) o el nombre del archivo.
 fn titulo(texto: &str, defecto: &str) -> String {
@@ -212,6 +219,52 @@ fn lirica_html(modo: orbital_poesia::ModoLirico, cuerpo: &str) -> String {
         out.push_str(&format!(
             "<div class=\"orbital-lirica-pie\">Recursos: {}</div>\n",
             esc(&nombres.join(" · "))
+        ));
+    }
+    out.push_str("</section>\n");
+    out
+}
+
+/// Exporta un bloque ```` ```argumento ```` / ```` ```logica ```` / ```` ```debate ```` como HTML estático (022).
+fn argumento_html(lang: &str, cuerpo: &str) -> String {
+    use orbital_formulas::html::escapar_atributo as esc;
+    use std::collections::HashSet;
+    let a = orbital_falacias::analizar_bloque_argumento(cuerpo, &HashSet::new());
+    let titulo = match lang.trim().to_ascii_lowercase().as_str() {
+        "logica" | "lógica" => "Lógica",
+        "debate" => "Debate",
+        _ => "Argumento",
+    };
+    let mut out = String::from("<section class=\"orbital-arg\">\n");
+    out.push_str(&format!(
+        "<div class=\"orbital-arg-cab\">{} · Solidez {}/100 ({})</div>\n",
+        esc(titulo),
+        a.solidez.total,
+        esc(a.solidez.etiqueta)
+    ));
+    for oa in &a.oraciones {
+        out.push_str(&format!(
+            "<div class=\"orbital-arg-fila\"><span class=\"orbital-arg-rol\">{}</span>{}</div>\n",
+            esc(oa.rol.insignia()),
+            esc(&oa.oracion.texto)
+        ));
+    }
+    for e in a.esquemas.iter().filter(|e| e.tipo.es_valido()) {
+        out.push_str(&format!(
+            "<div class=\"orbital-arg-valido\">✓ {} — {}</div>\n",
+            esc(e.tipo.nombre()),
+            esc(&e.detalle)
+        ));
+    }
+    for h in &a.hallazgos {
+        let info = h.info();
+        out.push_str(&format!(
+            "<div class=\"orbital-arg-alerta\">⚠ {} ({} · {}) — {}</div>\n<div class=\"orbital-arg-pregunta\">Pregunta crítica: {}</div>\n",
+            esc(info.nombre),
+            esc(h.confianza.etiqueta()),
+            esc(h.eje.etiqueta()),
+            esc(&h.motivo),
+            esc(info.pregunta_critica)
         ));
     }
     out.push_str("</section>\n");
@@ -469,7 +522,22 @@ fn con_medios<'a>(
     let mut ad_block: Option<(String, String)> = None;
     // Un bloque `poema` / `letra` (020a).
     let mut lirica_block: Option<(orbital_poesia::ModoLirico, String)> = None;
+    // Un bloque `argumento` / `logica` / `debate` (022).
+    let mut arg_block: Option<(String, String)> = None;
     eventos.filter_map(move |(ev, rango)| {
+        if let Some((_, texto)) = &mut arg_block {
+            return match ev {
+                Event::Text(t) => {
+                    texto.push_str(&t);
+                    None
+                }
+                Event::End(TagEnd::CodeBlock) => {
+                    let (lang, texto) = arg_block.take()?;
+                    Some((Event::Html(argumento_html(&lang, &texto).into()), rango))
+                }
+                _ => None,
+            };
+        }
         if let Some((_, texto)) = &mut lirica_block {
             return match ev {
                 Event::Text(t) => {
@@ -639,6 +707,10 @@ fn con_medios<'a>(
             let lang = info.split_whitespace().next().unwrap_or("");
             if let Some(modo) = orbital_poesia::ModoLirico::desde_lenguaje(lang) {
                 lirica_block = Some((modo, String::new()));
+                return None;
+            }
+            if orbital_falacias::es_lenguaje_argumento(lang) {
+                arg_block = Some((lang.to_owned(), String::new()));
                 return None;
             }
             if let Some(ad_tipo) = orbital_vault::callouts::tipo_admonition(lang) {

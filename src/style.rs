@@ -112,6 +112,12 @@ pub const SPELL_ERROR: Rgb = Rgb(0xff, 0x6b, 0x8b);
 pub const SYNTAX_WARN: Rgb = Rgb(0xf5, 0xb8, 0x41);
 pub const STYLE_HINT: Rgb = Rgb(0x74, 0xc0, 0xfc);
 
+// Detector de falacias y lógica argumentativa (022, WCAG AA ≥ 4,5:1 sobre fondo oscuro)
+pub const FALACIA_ALTA: Rgb = Rgb(0xff, 0x6b, 0x8b);
+pub const FALACIA_MEDIA: Rgb = Rgb(0xf5, 0xb8, 0x41);
+pub const FALACIA_POSIBLE: Rgb = Rgb(0x74, 0xc0, 0xfc);
+pub const LOGICA_VALIDA: Rgb = Rgb(0x69, 0xdb, 0x7c);
+
 // Familias de rima para poesía y rap (020a, 8 tonos con contraste WCAG AA ≥ 4,5:1 sobre fondo oscuro)
 pub const RIMA_COLORES: [Rgb; 8] = [
     ACCENT_TEXT,           // rosa Orbital (#ff8cc6)
@@ -655,6 +661,16 @@ mod tests {
             for bg in [WINDOW_BG, VIEW_BG] {
                 let r = contrast_ratio(fg, bg);
                 assert!(r >= 4.5, "rima {fg:?} sobre {bg:?}: {r:.2} < 4.5");
+            }
+        }
+    }
+
+    #[test]
+    fn logica_colors_meet_wcag_aa() {
+        for fg in [FALACIA_ALTA, FALACIA_MEDIA, FALACIA_POSIBLE, LOGICA_VALIDA] {
+            for bg in [WINDOW_BG, VIEW_BG, CARD_BG] {
+                let r = contrast_ratio(fg, bg);
+                assert!(r >= 4.5, "lógica {fg:?} sobre {bg:?}: {r:.2} < 4.5");
             }
         }
     }

@@ -110,6 +110,28 @@ impl Window {
                 w.0.panel.mostrar_poesia();
                 w.refresh_panel_poesia();
             }),
+            simple("panel-logica", |w| {
+                w.0.right_split.set_show_sidebar(true);
+                w.0.panel.mostrar_falacias();
+                w.refresh_panel_falacias();
+            }),
+            simple("insertar-argumento", |w| {
+                w.0.code_editor.insertar_bloque_argumento();
+                w.refresh_panel_falacias();
+            }),
+            simple("alternar-subrayado-falacias", |w| {
+                let on = !crate::editor::falacias::subrayado_activo();
+                crate::editor::falacias::set_subrayado_activo(on);
+                w.0.code_editor.refrescar_falacias();
+                if let Some(p) = w.0.panel.falacias() {
+                    p.sincronizar_toggle_subrayado();
+                }
+                w.toast(if on {
+                    "Subrayado de falacias activado en Código"
+                } else {
+                    "Subrayado de falacias desactivado en Código"
+                });
+            }),
             simple("insertar-poema", |w| {
                 w.0.code_editor
                     .insertar_bloque_lirico(orbital_poesia::ModoLirico::Poema);
@@ -474,6 +496,7 @@ impl Window {
         app.set_accels_for_action("win.toggle-right", &["<Control>bracketright"]);
         app.set_accels_for_action("win.galeria-lateral", &["<Control><Alt>g"]);
         app.set_accels_for_action("win.panel-poesia", &["<Control><Alt>l"]);
+        app.set_accels_for_action("win.panel-logica", &["<Control><Alt>a"]);
         app.set_accels_for_action("win.journal", &["<Control><Alt>d"]);
         app.set_accels_for_action("win.archive", &["<Control><Shift>a"]);
         app.set_accels_for_action("win.paste-image", &["<Control><Shift>v"]);
@@ -561,6 +584,10 @@ impl Window {
         section.add(adw::ShortcutsItem::new(
             "Poesía y Rap en la barra derecha",
             "<Control><Alt>l",
+        ));
+        section.add(adw::ShortcutsItem::new(
+            "Lógica y Falacias en la barra derecha",
+            "<Control><Alt>a",
         ));
         section.add(adw::ShortcutsItem::new("Diario de hoy", "<Control><Alt>d"));
         section.add(adw::ShortcutsItem::new(
@@ -943,6 +970,24 @@ impl Window {
         (
             "Alternar resaltado de rimas en Código",
             "alternar-resaltado-rimas",
+            None,
+            false,
+        ),
+        (
+            "Lógica y Falacias (panel y guía offline)",
+            "panel-logica",
+            Some("Ctrl+Alt+A"),
+            false,
+        ),
+        (
+            "Insertar bloque de argumento (```argumento)",
+            "insertar-argumento",
+            None,
+            true,
+        ),
+        (
+            "Alternar subrayado de falacias en Código",
+            "alternar-subrayado-falacias",
             None,
             false,
         ),
