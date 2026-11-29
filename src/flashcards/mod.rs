@@ -9,6 +9,7 @@
 //! - Estadísticas nativas con Cairo (heatmap + pronóstico 30 días + retención + madurez).
 
 mod estadisticas_ui;
+pub mod oclusion_ui;
 #[cfg(test)]
 mod tests;
 
@@ -77,6 +78,7 @@ struct Inner {
     lbl_aviso_topo: gtk::Label,
     lbl_meta_tarjeta: gtk::Label,
     reader_anverso: Reader,
+    visor_oclusion: oclusion_ui::VisorOclusion,
     caja_pista: gtk::Box,
     btn_pista: gtk::Button,
     lbl_pista: gtk::Label,
@@ -103,6 +105,9 @@ struct Inner {
     al_abrir_nota: RefCell<Option<AbrirNotaFn>>,
     al_refrescar: RefCell<Option<SimpleFn>>,
     al_cerrar: RefCell<Option<SimpleFn>>,
+    al_importar: RefCell<Option<SimpleFn>>,
+    al_exportar: RefCell<Option<SimpleFn>>,
+    al_resumen_diario: RefCell<Option<SimpleFn>>,
 }
 
 #[derive(Clone)]
@@ -172,6 +177,24 @@ impl VistaFlashcards {
             .css_classes(["flat"])
             .build();
         btn_cerrar.update_property(&[gtk::accessible::Property::Label("Cerrar Flashcards")]);
+        let btn_importar = gtk::Button::builder()
+            .label("Importar")
+            .tooltip_text("Importar mazo de Anki (.apkg) o CSV/TSV")
+            .css_classes(["flat"])
+            .build();
+        let btn_exportar = gtk::Button::builder()
+            .label("Exportar TSV")
+            .tooltip_text("Exportar todas las tarjetas en formato TSV compatible con Anki")
+            .css_classes(["flat"])
+            .build();
+        let btn_diario = gtk::Button::builder()
+            .label("Al Diario")
+            .tooltip_text("Agregar el resumen de estudio de hoy al Diario")
+            .css_classes(["flat"])
+            .build();
+        header.pack_start(&btn_importar);
+        header.pack_start(&btn_exportar);
+        header.pack_start(&btn_diario);
         header.pack_end(&btn_cerrar);
         header.pack_end(&btn_refrescar);
 
@@ -389,6 +412,9 @@ impl VistaFlashcards {
             .vexpand(true)
             .build();
         tarjeta_box.append(&marco_anverso);
+
+        let visor_oclusion = oclusion_ui::VisorOclusion::new();
+        tarjeta_box.append(visor_oclusion.widget());
 
         // Pista progresiva (`???`).
         let caja_pista = gtk::Box::builder()
@@ -638,6 +664,7 @@ impl VistaFlashcards {
             lbl_aviso_topo,
             lbl_meta_tarjeta,
             reader_anverso,
+            visor_oclusion,
             caja_pista,
             btn_pista: btn_pista.clone(),
             lbl_pista,
@@ -662,6 +689,9 @@ impl VistaFlashcards {
             al_abrir_nota: RefCell::new(None),
             al_refrescar: RefCell::new(None),
             al_cerrar: RefCell::new(None),
+            al_importar: RefCell::new(None),
+            al_exportar: RefCell::new(None),
+            al_resumen_diario: RefCell::new(None),
         }));
 
         // Pestañas superiores.
@@ -816,6 +846,30 @@ impl VistaFlashcards {
                     f();
                 }
             });
+            let weak_imp = Rc::downgrade(&this.0);
+            btn_importar.connect_clicked(move |_| {
+                if let Some(i) = weak_imp.upgrade()
+                    && let Some(f) = i.al_importar.borrow().as_ref()
+                {
+                    f();
+                }
+            });
+            let weak_exp = Rc::downgrade(&this.0);
+            btn_exportar.connect_clicked(move |_| {
+                if let Some(i) = weak_exp.upgrade()
+                    && let Some(f) = i.al_exportar.borrow().as_ref()
+                {
+                    f();
+                }
+            });
+            let weak_dia = Rc::downgrade(&this.0);
+            btn_diario.connect_clicked(move |_| {
+                if let Some(i) = weak_dia.upgrade()
+                    && let Some(f) = i.al_resumen_diario.borrow().as_ref()
+                {
+                    f();
+                }
+            });
         }
 
         // Los 4 botones de calificación Anki.
@@ -924,6 +978,37 @@ impl VistaFlashcards {
 
     pub fn connect_cerrar(&self, f: impl Fn() + 'static) {
         *self.0.al_cerrar.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_importar(&self, f: impl Fn() + 'static) {
+        *self.0.al_importar.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_exportar(&self, f: impl Fn() + 'static) {
+        *self.0.al_exportar.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_resumen_diario(&self, f: impl Fn() + 'static) {
+        *self.0.al_resumen_diario.borrow_mut() = Some(Box::new(f));
+    }
+
+    /// Instantánea de todas las tarjetas cargadas (para exportar TSV).
+    pub fn tarjetas_actuales(&self) -> Vec<Tarjeta> {
+        self.0.tarjetas.borrow().clone()
+    }
+
+    /// Estadísticas del día actual + lista de IDs sanguijuelas (para el Diario).
+    pub fn resumen_diario_markdown(&self) -> String {
+        let hoy = dia_actual_unix();
+        let tarjetas = self.0.tarjetas.borrow();
+        let almacen = self.0.almacen.borrow();
+        let stats = calcular_estadisticas(&tarjetas, &almacen, hoy, 30);
+        let sang: Vec<String> = tarjetas
+            .iter()
+            .filter(|t| almacen.programacion(&t.id).sanguijuela)
+            .map(|t| format!("`{}` ({})", t.id, t.ruta_nota))
+            .collect();
+        orbital_flashcards::formatear_resumen_diario(&stats, &sang)
     }
 
     /// Carga el índice de tarjetas de la bóveda, el grafo de prerrequisitos y el almacén SRS.
@@ -1220,6 +1305,7 @@ impl VistaFlashcards {
                 None,
             );
             i.caja_pista.set_visible(false);
+            i.visor_oclusion.limpiar();
             i.caja_escribir.set_visible(false);
             i.caja_feynman_borrador.set_visible(false);
             i.caja_reverso.set_visible(false);
@@ -1286,6 +1372,24 @@ impl VistaFlashcards {
             base_dir.clone(),
         );
 
+        // Oclusión de imagen (`024b`).
+        if let Some(oc) = &t.oclusion {
+            let img_abs = i.raiz_boveda.borrow().as_ref().map(|raiz| {
+                let directa = raiz.join(&oc.imagen);
+                if directa.is_file() {
+                    directa
+                } else {
+                    base_dir
+                        .as_ref()
+                        .map(|d| d.join(&oc.imagen))
+                        .unwrap_or(directa)
+                }
+            });
+            i.visor_oclusion.cargar(img_abs.as_deref(), oc.clone());
+        } else {
+            i.visor_oclusion.limpiar();
+        }
+
         // Contexto vivo (`C`).
         let ctx_txt = if t.contexto.is_empty() {
             format!("Nota: {} (línea {})", t.ruta_nota, t.linea)
@@ -1340,6 +1444,9 @@ impl VistaFlashcards {
         let Some(t) = cola.get(idx) else { return };
 
         i.revelada.set(true);
+        if t.tipo == TipoTarjeta::Oclusion {
+            i.visor_oclusion.set_revelada(true);
+        }
         let base_dir = i
             .raiz_boveda
             .borrow()

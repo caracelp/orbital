@@ -214,6 +214,17 @@ impl Window {
             simple("insertar-cloze", |w| {
                 w.insertar_plantilla_flashcard("cloze");
             }),
+            simple(
+                "proponer-flashcards",
+                Window::proponer_flashcards_nota_actual,
+            ),
+            simple("crear-oclusion", Window::crear_oclusion_imagen),
+            simple("importar-flashcards", Window::importar_mazo_externo),
+            simple("exportar-flashcards-tsv", Window::exportar_mazos_tsv),
+            simple(
+                "resumen-flashcards-diario",
+                Window::registrar_resumen_en_diario,
+            ),
             simple("estructurar-nota", Window::estructurar_nota_tres_partes),
             simple("historial", Window::historial),
             simple("ecuacion", |w| {
@@ -1039,6 +1050,36 @@ impl Window {
             "insertar-cloze",
             None,
             true,
+        ),
+        (
+            "Flashcards: proponer tarjetas desde esta nota (offline)",
+            "proponer-flashcards",
+            None,
+            true,
+        ),
+        (
+            "Flashcards: crear oclusión de imagen…",
+            "crear-oclusion",
+            None,
+            true,
+        ),
+        (
+            "Flashcards: importar mazo (.apkg / .tsv / .csv)…",
+            "importar-flashcards",
+            None,
+            false,
+        ),
+        (
+            "Flashcards: exportar mazos a TSV (Anki)…",
+            "exportar-flashcards-tsv",
+            None,
+            false,
+        ),
+        (
+            "Flashcards: registrar resumen de hoy en el Diario",
+            "resumen-flashcards-diario",
+            None,
+            false,
         ),
         ("Crear carpeta", "new-folder", None, false),
         ("Cambiar el orden del explorador", "sort-tree", None, false),

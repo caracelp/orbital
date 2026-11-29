@@ -11,7 +11,10 @@
 pub mod almacen;
 pub mod estadisticas;
 pub mod fsrs;
+pub mod generador;
+pub mod intercambio;
 pub mod mazos;
+pub mod oclusion;
 pub mod parser;
 
 #[cfg(test)]
@@ -23,11 +26,17 @@ pub use fsrs::{
     AlgoritmoSrs, Calificacion, ConfigSrs, EstadoTarjeta, ProgramacionTarjeta, RegistroRepaso,
     calificar, dia_actual_unix, formatear_intervalo, retrievability_fsrs, vista_previa_intervalos,
 };
+pub use generador::{OrigenPropuesta, PropuestaTarjeta, proponer_desde_nota};
+pub use intercambio::{
+    TarjetaImportada, exportar_tsv_anki, formatear_resumen_diario, importar_apkg_bytes,
+    importar_csv_tsv, leer_notas_sqlite_anki, tarjetas_importadas_a_markdown,
+};
 pub use mazos::{
     AgrupacionMazo, EstadoExamen, ObjetivoExamen, PrerrequisitoNota, ResumenMazo,
     construir_cola_estudio, construir_mazos, evaluar_examen, intercalar_por_nota,
     tarjeta_pertenece_a_mazo, tarjetas_prerrequisito_refuerzo,
 };
+pub use oclusion::{CajaOclusion, DatosOclusion, serializar_bloque_oclusion};
 pub use parser::{
     ResultadoEscritura, SegmentoDiff, Tarjeta, TipoTarjeta, comparar_respuesta_escrita,
     extraer_tarjetas_nota, recomendar_calificacion_feynman,

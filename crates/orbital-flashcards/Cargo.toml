@@ -3,6 +3,7 @@ name = "orbital-flashcards"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "Motor SRS offline (FSRS-5 y SM-2), parser extendido de flashcards (Cloze, doble, escribir, Feynman), Topo-SRS por prerrequisitos, planificador de examen y estadísticas en Rust puro"
+description = "Motor SRS offline (FSRS-5 y SM-2), parser extendido de flashcards (Cloze, doble, escribir, Feynman, oclusión), Topo-SRS, generador offline e intercambio Anki (.apkg/TSV)"
 
 [dependencies]
+zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
