@@ -190,8 +190,7 @@ impl Window {
                 .connect_cursor_position_notify(move |_| {
                     let Some(panel) = pw.upgrade() else { return };
                     let Some(i) = weak_cur.upgrade() else { return };
-                    if !panel.is_mapped() || !i.panel.parecidas().is_some_and(|p| p.por_seccion())
-                    {
+                    if !panel.is_mapped() || !i.panel.parecidas().is_some_and(|p| p.por_seccion()) {
                         return;
                     }
                     let n = pendiente.get() + 1;
@@ -255,12 +254,11 @@ impl Window {
         let ruta = entry.path.clone();
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let r = gio::spawn_blocking(move || {
-                pedido.con(|m| m.parecidas(&ruta, alcance, CANTIDAD))
-            })
-            .await
-            .ok()
-            .flatten();
+            let r =
+                gio::spawn_blocking(move || pedido.con(|m| m.parecidas(&ruta, alcance, CANTIDAD)))
+                    .await
+                    .ok()
+                    .flatten();
             let i = &this.0;
             if i.parecidas.generacion.get() != generacion {
                 return;
@@ -347,21 +345,16 @@ impl Window {
                     return;
                 };
                 glib::spawn_future_local(async move {
-                    let r = gio::spawn_blocking(move || {
-                        pedido.con(|m| m.buscar(&frase, CANTIDAD))
-                    })
-                    .await
-                    .ok()
-                    .flatten();
+                    let r = gio::spawn_blocking(move || pedido.con(|m| m.buscar(&frase, CANTIDAD)))
+                        .await
+                        .ok()
+                        .flatten();
                     if generacion.get() != n {
                         return;
                     }
                     match r {
                         Some(v) if !v.is_empty() => l.mostrar(Ok(v)),
-                        Some(_) => l.mostrar(Err((
-                            "Sin resultados",
-                            "Probá con otras palabras.",
-                        ))),
+                        Some(_) => l.mostrar(Err(("Sin resultados", "Probá con otras palabras."))),
                         None => l.mostrar(Err((
                             "Indexando la bóveda…",
                             "En unos segundos se puede buscar.",
@@ -379,7 +372,10 @@ impl Window {
     fn destino_enlace(&self, ruta: &RelPath) -> String {
         let tallo = |r: &str| -> String {
             let nombre = r.rsplit_once('/').map_or(r, |(_, n)| n);
-            nombre.rsplit_once('.').map_or(nombre, |(s, _)| s).to_owned()
+            nombre
+                .rsplit_once('.')
+                .map_or(nombre, |(s, _)| s)
+                .to_owned()
         };
         let propio = tallo(ruta.as_str());
         let clave = orbital_vault::fold(&propio);

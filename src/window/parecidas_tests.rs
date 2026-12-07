@@ -224,7 +224,10 @@ fn parecidas_enlaza_y_conecta_con_deshacer() {
         assert!(esperar(|| !p.rutas().is_empty()).await);
         let s = p.sugerencias()[0].clone();
         let buf = window.0.code_editor.buffer().clone();
-        let texto = || buf.text(&buf.start_iter(), &buf.end_iter(), true).to_string();
+        let texto = || {
+            buf.text(&buf.start_iter(), &buf.end_iter(), true)
+                .to_string()
+        };
         let original = texto();
         let nombre = s.ruta.file_name().trim_end_matches(".md").to_owned();
 
@@ -240,7 +243,12 @@ fn parecidas_enlaza_y_conecta_con_deshacer() {
         assert_eq!(texto(), original);
 
         // Agregar conexión: crea la parte al pie, la lee la 049 y se deshace de una vez.
-        window.escribir_conexion(s.ruta.as_str(), &nombre, "amplía", Some("la regla de la cadena"));
+        window.escribir_conexion(
+            s.ruta.as_str(),
+            &nombre,
+            "amplía",
+            Some("la regla de la cadena"),
+        );
         let con = texto();
         let rel = orbital_vault::relaciones::relaciones(&con);
         assert_eq!(rel.len(), 1, "{con}");

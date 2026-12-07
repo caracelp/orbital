@@ -917,7 +917,10 @@ $$\\frac{f(b)-f(a)}{b-a},\\qquad a\\ne b.$$\n\
     fn agrega_conexion_a_parte_existente_o_nueva() {
         let r = renglon_conexion("amplía", "Derivadas", Some(" agrega la regla "));
         assert_eq!(r, "- amplía:: [[Derivadas]] — agrega la regla");
-        assert_eq!(renglon_conexion("amplía", "X", Some("  ")), "- amplía:: [[X]]");
+        assert_eq!(
+            renglon_conexion("amplía", "X", Some("  ")),
+            "- amplía:: [[X]]"
+        );
 
         let con = "# T\n\n<!-- connections AP-001 -->\n- [[Límites]]\n<!---->\n";
         assert_eq!(

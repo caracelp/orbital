@@ -124,7 +124,8 @@ fn fila(s: &Sugerencia, menu: Option<gtk::MenuButton>) -> gtk::ListBoxRow {
         let teclas = gtk::EventControllerKey::new();
         teclas.connect_key_pressed(move |_, tecla, _, mods| {
             let menu = tecla == gtk::gdk::Key::Menu
-                || (tecla == gtk::gdk::Key::F10 && mods.contains(gtk::gdk::ModifierType::SHIFT_MASK));
+                || (tecla == gtk::gdk::Key::F10
+                    && mods.contains(gtk::gdk::ModifierType::SHIFT_MASK));
             if menu {
                 m.popup();
                 return gtk::glib::Propagation::Stop;
@@ -298,8 +299,7 @@ impl ListaSugerencias {
         }
         let con_menu = i.al_accion.borrow().is_some();
         for (n, s) in v.iter().enumerate() {
-            i.lista
-                .append(&fila(s, con_menu.then(|| self.menu(n))));
+            i.lista.append(&fila(s, con_menu.then(|| self.menu(n))));
         }
         *i.sugerencias.borrow_mut() = v;
         i.paginas.set_visible_child_name("lista");
@@ -318,8 +318,9 @@ impl ListaSugerencias {
         match r {
             // Lo mismo que ya está a la vista (el cursor se movió dentro de la misma sección):
             // no se rearma la lista.
-            Ok(v) if i.paginas.visible_child_name().as_deref() == Some("lista")
-                && *i.sugerencias.borrow() == v => {}
+            Ok(v)
+                if i.paginas.visible_child_name().as_deref() == Some("lista")
+                    && *i.sugerencias.borrow() == v => {}
             Ok(v) => self.llenar(v),
             Err((titulo, desc)) => {
                 while let Some(c) = i.lista.first_child() {
