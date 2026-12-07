@@ -21,6 +21,7 @@ use orbital_vault::carrusel::{
 
 use crate::imagenes;
 
+mod animacion;
 pub mod anotaciones;
 pub mod zoom;
 
@@ -1091,12 +1092,20 @@ impl Vista {
                 }
                 let (w, h) = self.medida_imagen();
                 let debil = pic.downgrade();
+                let animada = usar_zoom
+                    && abs
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("gif"));
                 let nombre = d.nombre().to_owned();
                 let caja_d = caja.downgrade();
                 imagenes::pedir(abs, w, h, move |t| {
                     let Some(pic) = debil.upgrade() else { return };
                     match t {
-                        Some(t) => pic.set_paintable(Some(&t)),
+                        Some(t) => {
+                            if !animada || pic.paintable().is_none() {
+                                pic.set_paintable(Some(&t));
+                            }
+                        }
                         None => {
                             if let Some(c) = caja_d.upgrade() {
                                 while let Some(ch) = c.first_child() {
