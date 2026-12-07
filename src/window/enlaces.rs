@@ -182,6 +182,23 @@ impl Window {
             }
             return;
         }
+        // Una cita (081): abre la nota de su (primera) fuente. Una cita sin fuente no abre nada.
+        if let Some(claves) = url.strip_prefix(crate::citas::URL_CITA) {
+            let index = self.0.search_index.borrow().clone();
+            let ruta = index.as_deref().and_then(|i| {
+                let i = i.read().ok()?;
+                let cat = crate::citas::catalogo(&i);
+                let clave = claves.split(';').next()?;
+                cat.get(clave).map(|f| f.ruta.clone())
+            });
+            if let Some(r) = ruta {
+                self.show_path(r.as_str());
+            }
+            return;
+        }
+        if url.starts_with(crate::citas::URL_CITA_FALTA) {
+            return;
+        }
         if let Some(tag) = url.strip_prefix("orbital-tag:") {
             self.search_tag(tag);
             return;

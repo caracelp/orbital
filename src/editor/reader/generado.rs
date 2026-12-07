@@ -125,6 +125,8 @@ pub fn complete_generated_con(
                 completado = true;
                 continue;
             }
+            // La bibliografía (081) la pone `crate::citas::aplicar`, con el catálogo.
+            orbital_vault::render::GeneratedKind::Bibliografia => continue,
             orbital_vault::render::GeneratedKind::Dataview => {
                 block.kind = super::dataview::dataview_block(&g.raw, index, path);
                 fijar_linea(&mut block.kind, block.line);

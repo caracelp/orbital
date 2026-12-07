@@ -162,6 +162,9 @@ pub enum GeneratedKind {
     Consulta,
     /// Consulta Dataview sin JS (065): `dataview` o `dv` ([`crate::dataview`]).
     Dataview,
+    /// Lugar de la bibliografía de las citas (081): `bibliografia`, `referencias` o
+    /// `bibliography`. El cuerpo admite `titulo:`.
+    Bibliografia,
 }
 
 impl GeneratedKind {
@@ -173,6 +176,9 @@ impl GeneratedKind {
             "cardlink" => Some(Self::CardLink),
             "consulta" => Some(Self::Consulta),
             "dataview" | "dv" => Some(Self::Dataview),
+            "bibliografia" | "bibliografía" | "referencias" | "bibliography" => {
+                Some(Self::Bibliografia)
+            }
             _ => None,
         }
     }
@@ -1312,6 +1318,7 @@ fn parse_generated(kind: GeneratedKind, body: &str) -> Option<Vec<crate::props::
             | GeneratedKind::Consulta
             | GeneratedKind::Indice
             | GeneratedKind::Dataview
+            | GeneratedKind::Bibliografia
     ) {
         return Some(Vec::new());
     }

@@ -1,5 +1,6 @@
 mod bases;
 mod carrusel;
+mod citas;
 mod diagrama_ampliado;
 mod diagramas;
 mod drive_dialogo;

@@ -17,3 +17,51 @@ pub mod procesar;
 pub mod registro;
 pub mod texto;
 pub use catalogo::Catalogo;
+
+/// El encabezado del bloque ` ```bibliografia ` (081, contracts/formato.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TituloBibliografia {
+    /// El del estilo: «Referencias», «Obras citadas», «Bibliografía».
+    DelEstilo,
+    Propio(String),
+    /// `titulo: no`.
+    Ninguno,
+}
+
+/// Lee el cuerpo del bloque: `titulo: …` (o `title:`). El resto se ignora.
+pub fn opciones_bloque(cuerpo: &str) -> TituloBibliografia {
+    for linea in cuerpo.lines() {
+        let Some((k, v)) = linea.split_once(':') else {
+            continue;
+        };
+        if !matches!(k.trim(), "titulo" | "título" | "title") {
+            continue;
+        }
+        let v = v.trim().trim_matches(['"', '\'']).trim();
+        return match v {
+            "" => TituloBibliografia::DelEstilo,
+            "no" | "false" | "ninguno" => TituloBibliografia::Ninguno,
+            t => TituloBibliografia::Propio(t.to_owned()),
+        };
+    }
+    TituloBibliografia::DelEstilo
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opciones_del_bloque() {
+        assert_eq!(opciones_bloque(""), TituloBibliografia::DelEstilo);
+        assert_eq!(
+            opciones_bloque("titulo: Bibliografía consultada\n"),
+            TituloBibliografia::Propio("Bibliografía consultada".into())
+        );
+        assert_eq!(opciones_bloque("titulo: no"), TituloBibliografia::Ninguno);
+        assert_eq!(
+            opciones_bloque("title: \"Fuentes\""),
+            TituloBibliografia::Propio("Fuentes".into())
+        );
+    }
+}

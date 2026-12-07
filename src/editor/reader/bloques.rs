@@ -1902,7 +1902,15 @@ impl Reader {
                 }
                 Inline::Link { url, children } => {
                     let is_missing = self.0.is_missing.borrow().as_ref().is_some_and(|f| f(url));
-                    let tag_name = if is_missing { "link-missing" } else { "link" };
+                    let tag_name = if url.starts_with(crate::citas::URL_CITA_FALTA) {
+                        "cita-falta"
+                    } else if url.starts_with(crate::citas::URL_CITA) {
+                        "cita"
+                    } else if is_missing {
+                        "link-missing"
+                    } else {
+                        "link"
+                    };
                     let start_mark = buf.create_mark(None, end, true);
                     let tag = self.link_tag(s, url);
                     let mut more = tags.to_vec();

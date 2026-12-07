@@ -110,12 +110,32 @@ pub struct Doc {
 #[derive(Clone, Debug, Default)]
 pub struct SearchIndex {
     pub(crate) docs: HashMap<RelPath, Doc>,
+    /// Sube cada vez que se agrega, cambia o quita una nota de fuente (`type: fuente`, 081):
+    /// el catálogo de citas se vuelve a armar solo cuando cambia.
+    generacion_fuentes: u64,
+}
+
+/// Las generaciones de fuentes son únicas en todo el proceso: dos índices (dos bóvedas, o el
+/// mismo reconstruido) nunca comparten una, así que sirven de llave para el catálogo de citas.
+fn siguiente_generacion() -> u64 {
+    static SIGUIENTE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    SIGUIENTE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+impl Doc {
+    /// `type: fuente` (o el alias `tipo`): una nota de fuente para citar (081).
+    pub fn es_fuente(&self) -> bool {
+        self.props
+            .iter()
+            .any(|(k, v)| k == crate::props::TYPE_KEY && v == "fuente")
+    }
 }
 
 impl SearchIndex {
     pub fn new() -> Self {
         Self {
             docs: HashMap::new(),
+            generacion_fuentes: siguiente_generacion(),
         }
     }
 
@@ -335,7 +355,22 @@ impl SearchIndex {
             docs.extend(part);
         }
 
-        Self { docs }
+        Self {
+            docs,
+            generacion_fuentes: siguiente_generacion(),
+        }
+    }
+
+    /// Ver [`SearchIndex::generacion_fuentes`] (081).
+    pub fn generacion_fuentes(&self) -> u64 {
+        self.generacion_fuentes
+    }
+
+    /// Si la nota es o era una fuente, el catálogo de citas cambia.
+    fn tocar_fuente(&mut self, antes: Option<&Doc>, despues: Option<&Doc>) {
+        if antes.is_some_and(Doc::es_fuente) || despues.is_some_and(Doc::es_fuente) {
+            self.generacion_fuentes = siguiente_generacion();
+        }
     }
 
     /// Actualiza el índice cuando se modifica o crea un archivo.
@@ -346,7 +381,8 @@ impl SearchIndex {
         let is_raw_text = path.as_str().starts_with("raw/") && is_text_file(path);
 
         if !is_note && !is_raw_text {
-            self.docs.remove(path);
+            let antes = self.docs.remove(path);
+            self.tocar_fuente(antes.as_ref(), None);
             return;
         }
 
@@ -367,12 +403,17 @@ impl SearchIndex {
             doc.modified = meta.modified().ok();
             doc.created = meta.created().ok();
         }
-        self.docs.insert(path.clone(), doc);
+        let antes = self.docs.insert(path.clone(), doc);
+        let despues = self.docs.get(path);
+        if antes.as_ref().is_some_and(Doc::es_fuente) || despues.is_some_and(Doc::es_fuente) {
+            self.generacion_fuentes = siguiente_generacion();
+        }
     }
 
     /// Elimina una nota del índice.
     pub fn remove_file(&mut self, path: &RelPath) {
-        self.docs.remove(path);
+        let antes = self.docs.remove(path);
+        self.tocar_fuente(antes.as_ref(), None);
     }
 
     /// Ejecuta una consulta sobre el índice.

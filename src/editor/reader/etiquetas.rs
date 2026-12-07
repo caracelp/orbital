@@ -80,6 +80,15 @@ impl Reader {
             .foreground(crate::style::LINK_FG.hex())
             .underline(pango::Underline::Single)
             .build());
+        // Una cita formateada (081): del color de los enlaces, sin subrayado.
+        add(gtk::TextTag::builder()
+            .name("cita")
+            .foreground(crate::style::LINK_FG.hex())
+            .build());
+        add(gtk::TextTag::builder()
+            .name("cita-falta")
+            .foreground(crate::style::LINK_MISSING_FG.hex())
+            .build());
         add(gtk::TextTag::builder()
             .name("link-missing")
             .foreground(crate::style::LINK_MISSING_FG.hex())

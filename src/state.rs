@@ -76,6 +76,10 @@ pub struct AppState {
     pub text_colors: Vec<(String, String)>,
     /// Notas parecidas (080).
     pub parecidas: Parecidas,
+    /// Estilo de citas de las notas sin `csl:` (081): `citas_estilo`; por defecto APA 7.
+    pub citas_estilo: orbital_citas::estilos::Estilo,
+    /// Última carpeta de destino al importar fuentes (081): `citas_carpeta_importar`.
+    pub citas_carpeta_importar: Option<String>,
 }
 
 /// Preferencias de Notas parecidas (080): `parecidas_modelo`, `parecidas_excluir` y
@@ -240,6 +244,13 @@ impl AppState {
         let toc = toc_from(&entries);
         let indice = indice_from(&entries);
         let parecidas = parecidas_from(&entries);
+        let citas_estilo = find(&entries, "citas_estilo")
+            .and_then(|e| e.value.as_text())
+            .and_then(orbital_citas::estilos::Estilo::desde_nombre)
+            .unwrap_or_default();
+        let citas_carpeta_importar = find(&entries, "citas_carpeta_importar")
+            .and_then(|e| e.value.as_text())
+            .map(str::to_owned);
         let text_colors = match find(&entries, "text_colors").map(|e| &e.value) {
             Some(PropValue::Map(pairs)) => pairs
                 .iter()
@@ -281,6 +292,8 @@ impl AppState {
             indice,
             text_colors,
             parecidas,
+            citas_estilo,
+            citas_carpeta_importar,
         }
     }
 
@@ -429,6 +442,15 @@ impl AppState {
         toc_entries(&self.toc, &mut entries);
         indice_entries(&self.indice, &mut entries);
         parecidas_entries(&self.parecidas, &mut entries);
+        if self.citas_estilo != orbital_citas::estilos::Estilo::default() {
+            entries.push((
+                "citas_estilo",
+                PropValue::Text(self.citas_estilo.nombre().to_owned()),
+            ));
+        }
+        if let Some(c) = &self.citas_carpeta_importar {
+            entries.push(("citas_carpeta_importar", PropValue::Text(c.clone())));
+        }
         if !self.text_colors.is_empty() {
             let pairs = self
                 .text_colors

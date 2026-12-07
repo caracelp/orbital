@@ -281,13 +281,22 @@ impl Editor {
                 // Los codeblocks generados (`indice`, `toc`, `consulta`) se completan con el índice y la ruta
                 // de la nota (005, T015/T019); los rangos y casillas quedan intactos.
                 let idx = index.as_deref().and_then(|i| i.read().ok());
-                let genero = reader::complete_generated(
+                let mut genero = reader::complete_generated(
                     &mut prepared.doc,
                     &mut prepared.hashes,
                     idx.as_deref(),
                     place.0.as_deref().map(orbital_vault::Vault::root),
                     place.1.as_ref(),
                 );
+                // Las citas y la bibliografía (081): con el catálogo, en este mismo hilo. Una
+                // nota que cita depende de las fuentes: se vuelve a dibujar si el índice cambia.
+                let citas = crate::citas::aplicar(
+                    &mut prepared.doc,
+                    &mut prepared.hashes,
+                    idx.as_deref(),
+                    yaml,
+                );
+                genero |= citas.is_some();
                 // Las fórmulas se dibujan acá, fuera del hilo de GTK (050): al volcar ya están.
                 crate::formulas::precalentar(reader::Reader::claves_formulas(
                     &prepared.doc,
@@ -298,16 +307,17 @@ impl Editor {
                     &prepared.doc,
                     estilo_diagramas,
                 ));
-                (prepared, props, genero, ficha)
+                (prepared, props, genero, ficha, citas)
             })
             .await;
             let i = &this.0;
             if i.render_generation.get() != generation {
                 return;
             }
-            let Ok((prepared, props, genero, ficha)) = parsed else {
+            let Ok((prepared, props, genero, ficha, citas)) = parsed else {
                 return;
             };
+            i.reader.set_citas(citas.map(|c| c.entradas).unwrap_or_default());
             i.doc_has_generated.set(genero);
             *i.embed_deps.borrow_mut() = prepared.deps.clone();
             let read_only = i.meta.borrow().as_ref().is_none_or(|m| m.read_only);
