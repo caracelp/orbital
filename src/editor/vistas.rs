@@ -317,7 +317,8 @@ impl Editor {
             let Ok((prepared, props, genero, ficha, citas)) = parsed else {
                 return;
             };
-            i.reader.set_citas(citas.map(|c| c.entradas).unwrap_or_default());
+            i.reader
+                .set_citas(citas.map(|c| c.entradas).unwrap_or_default());
             i.doc_has_generated.set(genero);
             *i.embed_deps.borrow_mut() = prepared.deps.clone();
             let read_only = i.meta.borrow().as_ref().is_none_or(|m| m.read_only);

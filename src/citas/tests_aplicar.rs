@@ -89,7 +89,11 @@ fn clave_inexistente_y_mencion() {
         Inline::Link { url, children } if url == "orbital-cita-falta:nadie"
             && matches!(children.as_slice(), [Inline::Strike(_)]))));
     // La mención narrativa sin fuente queda como texto.
-    assert!(!inls.iter().any(|i| matches!(i, Inline::Link { url, .. } if url.contains("usuario"))));
+    assert!(
+        !inls
+            .iter()
+            .any(|i| matches!(i, Inline::Link { url, .. } if url.contains("usuario")))
+    );
     assert!(orbital_vault::render::plain_text(inls).contains("@usuario"));
     let _ = fs::remove_dir_all(root);
 }
