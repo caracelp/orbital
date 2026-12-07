@@ -98,7 +98,7 @@ async fn captura(window: &Window, nombre: &str) {
     let png = Path::new(&dir).join(format!("{nombre}.png"));
     v.renderer()
         .unwrap()
-        .render_texture(&snap.to_node().expect("cuadro"), None)
+        .render_texture(snap.to_node().expect("cuadro"), None)
         .save_to_png(&png)
         .unwrap();
     println!("Captura: {}", png.display());
@@ -171,6 +171,39 @@ fn parecidas_sigue_a_la_nota_y_se_arma_al_elegirlo() {
             })
             .await,
             "{:?}",
+            p.rutas()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    });
+}
+
+/// Alcance Sección: la lista cambia según la sección del cursor (US3).
+#[test]
+#[ignore = "requiere GTK"]
+fn parecidas_por_seccion_sigue_al_cursor() {
+    let app = app("Seccion");
+    glib::MainContext::default().block_on(async {
+        let root = boveda("seccion");
+        let window = ventana(&app, &root).await;
+        abrir(&window, "apuntes mixtos.md").await;
+        gio::prelude::ActionGroupExt::activate_action(&window.0.window, "parecidas-seccion", None);
+        let p = window.0.panel.parecidas().expect("panel creado");
+        assert!(esperar(|| p.por_seccion()).await, "queda en Sección");
+        let buf = window.0.code_editor.buffer();
+        let mover = |linea: i32| {
+            let it = buf.iter_at_line(linea - 1).expect("línea");
+            buf.place_cursor(&it);
+        };
+        mover(8);
+        assert!(
+            esperar(|| p.rutas().first().is_some_and(|r| carpeta(r) == "calculo")).await,
+            "Límites: {:?}",
+            p.rutas()
+        );
+        mover(12);
+        assert!(
+            esperar(|| p.rutas().first().is_some_and(|r| carpeta(r) == "cocina")).await,
+            "Receta: {:?}",
             p.rutas()
         );
         let _ = std::fs::remove_dir_all(&root);

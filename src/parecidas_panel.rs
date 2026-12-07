@@ -19,26 +19,6 @@ pub enum Vacio {
     Ninguna,
 }
 
-type AlcanceFn = Box<dyn Fn(bool)>;
-type AbrirFn = Box<dyn Fn(&str, u32)>;
-
-struct Inner {
-    root: gtk::Box,
-    estado: gtk::Label,
-    paginas: gtk::Stack,
-    lista: gtk::ListBox,
-    vacio: adw::StatusPage,
-    nota: gtk::ToggleButton,
-    seccion: gtk::ToggleButton,
-    /// Cambiar el alcance desde el código no avisa.
-    silencio: Cell<bool>,
-    sugerencias: RefCell<Vec<Sugerencia>>,
-    al_alcance: RefCell<Option<AlcanceFn>>,
-    al_abrir: RefCell<Option<AbrirFn>>,
-}
-
-#[derive(Clone)]
-pub struct PanelParecidas(Rc<Inner>);
 
 /// Grado de parecido en palabras (para la fila y el lector de pantalla).
 pub fn grado(puntaje: f32) -> &'static str {
@@ -134,6 +114,147 @@ fn fila(s: &Sugerencia) -> gtk::ListBoxRow {
     row
 }
 
+type AlcanceFn = Box<dyn Fn(bool)>;
+type AbrirFn = Box<dyn Fn(&str, u32)>;
+
+struct InnerLista {
+    paginas: gtk::Stack,
+    lista: gtk::ListBox,
+    vacio: adw::StatusPage,
+    sugerencias: RefCell<Vec<Sugerencia>>,
+    al_abrir: RefCell<Option<AbrirFn>>,
+}
+
+/// Lista de sugerencias con su estado vacío (el panel y «Buscar por significado» la comparten).
+#[derive(Clone)]
+pub struct ListaSugerencias(Rc<InnerLista>);
+
+impl ListaSugerencias {
+    pub fn new(nombre_accesible: &str) -> Self {
+        let lista = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
+            .valign(gtk::Align::Start)
+            .margin_bottom(16)
+            .build();
+        lista.update_property(&[gtk::accessible::Property::Label(nombre_accesible)]);
+        let vacio = adw::StatusPage::builder()
+            .icon_name("edit-find-symbolic")
+            .css_classes(["compact"])
+            .build();
+        let paginas = gtk::Stack::builder().vexpand(true).build();
+        paginas.add_named(
+            &gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .vexpand(true)
+                .child(&lista)
+                .build(),
+            Some("lista"),
+        );
+        paginas.add_named(&vacio, Some("vacio"));
+        let this = Self(Rc::new(InnerLista {
+            paginas,
+            lista,
+            vacio,
+            sugerencias: RefCell::new(Vec::new()),
+            al_abrir: RefCell::new(None),
+        }));
+        let weak = Rc::downgrade(&this.0);
+        this.0.lista.connect_row_activated(move |_, row| {
+            let Some(i) = weak.upgrade() else { return };
+            let destino = i
+                .sugerencias
+                .borrow()
+                .get(row.index() as usize)
+                .map(|s| (s.ruta.as_str().to_owned(), s.lineas.0));
+            if let Some((ruta, linea)) = destino
+                && let Some(f) = i.al_abrir.borrow().as_ref()
+            {
+                f(&ruta, linea);
+            }
+        });
+        this
+    }
+
+    pub fn widget(&self) -> &gtk::Stack {
+        &self.0.paginas
+    }
+
+    /// Abrir una sugerencia: ruta y primera línea de la unidad.
+    pub fn connect_abrir(&self, f: impl Fn(&str, u32) + 'static) {
+        *self.0.al_abrir.borrow_mut() = Some(Box::new(f));
+    }
+
+    /// Activa la primera fila (Enter en la búsqueda).
+    pub fn activar_primera(&self) {
+        if let Some(r) = self.0.lista.row_at_index(0) {
+            r.activate();
+        }
+    }
+
+    /// Muestra las sugerencias, o el estado vacío con su título y descripción.
+    pub fn mostrar(&self, r: Result<Vec<Sugerencia>, (&str, &str)>) {
+        let i = &self.0;
+        match r {
+            // Lo mismo que ya está a la vista (el cursor se movió dentro de la misma sección):
+            // no se rearma la lista.
+            Ok(v) if i.paginas.visible_child_name().as_deref() == Some("lista")
+                && *i.sugerencias.borrow() == v => {}
+            Ok(v) => {
+                while let Some(c) = i.lista.first_child() {
+                    i.lista.remove(&c);
+                }
+                for s in &v {
+                    i.lista.append(&fila(s));
+                }
+                *i.sugerencias.borrow_mut() = v;
+                i.paginas.set_visible_child_name("lista");
+            }
+            Err((titulo, desc)) => {
+                while let Some(c) = i.lista.first_child() {
+                    i.lista.remove(&c);
+                }
+                i.sugerencias.borrow_mut().clear();
+                i.vacio.set_title(titulo);
+                i.vacio.set_description(Some(desc));
+                i.paginas.set_visible_child_name("vacio");
+            }
+        }
+    }
+
+    /// Rutas listadas, en orden (pruebas).
+    #[cfg(test)]
+    pub fn rutas(&self) -> Vec<String> {
+        self.0
+            .sugerencias
+            .borrow()
+            .iter()
+            .map(|s| s.ruta.as_str().to_owned())
+            .collect()
+    }
+
+    /// Título del estado vacío a la vista, si lo hay (pruebas).
+    #[cfg(test)]
+    pub fn titulo_vacio(&self) -> Option<String> {
+        (self.0.paginas.visible_child_name().as_deref() == Some("vacio"))
+            .then(|| self.0.vacio.title().to_string())
+    }
+}
+
+struct Inner {
+    root: gtk::Box,
+    estado: gtk::Label,
+    lista: ListaSugerencias,
+    nota: gtk::ToggleButton,
+    seccion: gtk::ToggleButton,
+    /// Cambiar el alcance desde el código no avisa.
+    silencio: Cell<bool>,
+    al_alcance: RefCell<Option<AlcanceFn>>,
+}
+
+#[derive(Clone)]
+pub struct PanelParecidas(Rc<Inner>);
+
 impl PanelParecidas {
     pub fn new() -> Self {
         let root = gtk::Box::builder()
@@ -178,41 +299,17 @@ impl PanelParecidas {
             .build();
         root.append(&estado);
 
-        let lista = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["boxed-list"])
-            .valign(gtk::Align::Start)
-            .margin_bottom(16)
-            .build();
-        lista.update_property(&[gtk::accessible::Property::Label("Notas parecidas")]);
-        let vacio = adw::StatusPage::builder()
-            .icon_name("edit-find-symbolic")
-            .css_classes(["compact"])
-            .build();
-        let paginas = gtk::Stack::builder().vexpand(true).build();
-        paginas.add_named(
-            &gtk::ScrolledWindow::builder()
-                .hscrollbar_policy(gtk::PolicyType::Never)
-                .vexpand(true)
-                .child(&lista)
-                .build(),
-            Some("lista"),
-        );
-        paginas.add_named(&vacio, Some("vacio"));
-        root.append(&paginas);
+        let lista = ListaSugerencias::new("Notas parecidas");
+        root.append(lista.widget());
 
         let this = Self(Rc::new(Inner {
             root,
             estado,
-            paginas,
             lista,
-            vacio,
             nota: nota.clone(),
             seccion: seccion.clone(),
             silencio: Cell::new(false),
-            sugerencias: RefCell::new(Vec::new()),
             al_alcance: RefCell::new(None),
-            al_abrir: RefCell::new(None),
         }));
         let weak = Rc::downgrade(&this.0);
         seccion.connect_toggled(move |b| {
@@ -221,20 +318,6 @@ impl PanelParecidas {
                 && let Some(f) = i.al_alcance.borrow().as_ref()
             {
                 f(b.is_active());
-            }
-        });
-        let weak = Rc::downgrade(&this.0);
-        this.0.lista.connect_row_activated(move |_, row| {
-            let Some(i) = weak.upgrade() else { return };
-            let destino = i
-                .sugerencias
-                .borrow()
-                .get(row.index() as usize)
-                .map(|s| (s.ruta.as_str().to_owned(), s.lineas.0));
-            if let Some((ruta, linea)) = destino
-                && let Some(f) = i.al_abrir.borrow().as_ref()
-            {
-                f(&ruta, linea);
             }
         });
         this.mostrar(Err(Vacio::SinNota));
@@ -261,13 +344,18 @@ impl PanelParecidas {
         self.0.silencio.set(false);
     }
 
+    /// Elige el alcance Sección como lo haría la usuaria (avisa y se guarda).
+    pub fn elegir_seccion(&self) {
+        self.0.seccion.set_active(true);
+    }
+
     pub fn connect_alcance(&self, f: impl Fn(bool) + 'static) {
         *self.0.al_alcance.borrow_mut() = Some(Box::new(f));
     }
 
     /// Abrir una sugerencia: ruta y primera línea de la unidad.
     pub fn connect_abrir(&self, f: impl Fn(&str, u32) + 'static) {
-        *self.0.al_abrir.borrow_mut() = Some(Box::new(f));
+        self.0.lista.connect_abrir(f);
     }
 
     pub fn set_estado(&self, texto: &str) {
@@ -276,65 +364,40 @@ impl PanelParecidas {
     }
 
     pub fn mostrar(&self, r: Result<Vec<Sugerencia>, Vacio>) {
-        let i = &self.0;
-        while let Some(c) = i.lista.first_child() {
-            i.lista.remove(&c);
-        }
         let r = match r {
             Ok(v) if v.is_empty() => Err(Vacio::Ninguna),
             otro => otro,
         };
-        match r {
-            Ok(v) => {
-                for s in &v {
-                    i.lista.append(&fila(s));
-                }
-                *i.sugerencias.borrow_mut() = v;
-                i.paginas.set_visible_child_name("lista");
-            }
-            Err(v) => {
-                i.sugerencias.borrow_mut().clear();
-                let (titulo, desc) = match v {
-                    Vacio::SinNota => ("Sin nota abierta", "Abrí una nota para ver las parecidas."),
-                    Vacio::Indexando => (
-                        "Indexando la bóveda…",
-                        "En unos segundos aparecen las sugerencias.",
-                    ),
-                    Vacio::MuyCorta => (
-                        "Nota demasiado corta",
-                        "Hace falta un poco más de texto para compararla con otras.",
-                    ),
-                    Vacio::NoIndexada => (
-                        "Esta nota no se compara",
-                        "Está en una carpeta excluida o no es una nota.",
-                    ),
-                    Vacio::Ninguna => (
-                        "No hay notas parecidas",
-                        "Ninguna otra nota comparte temas con esta.",
-                    ),
-                };
-                i.vacio.set_title(titulo);
-                i.vacio.set_description(Some(desc));
-                i.paginas.set_visible_child_name("vacio");
-            }
-        }
+        self.0.lista.mostrar(r.map_err(|v| match v {
+            Vacio::SinNota => ("Sin nota abierta", "Abrí una nota para ver las parecidas."),
+            Vacio::Indexando => (
+                "Indexando la bóveda…",
+                "En unos segundos aparecen las sugerencias.",
+            ),
+            Vacio::MuyCorta => (
+                "Nota demasiado corta",
+                "Hace falta un poco más de texto para compararla con otras.",
+            ),
+            Vacio::NoIndexada => (
+                "Esta nota no se compara",
+                "Está en una carpeta excluida o no es una nota.",
+            ),
+            Vacio::Ninguna => (
+                "No hay notas parecidas",
+                "Ninguna otra nota comparte temas con esta.",
+            ),
+        }));
     }
 
     /// Rutas listadas, en orden (pruebas).
     #[cfg(test)]
     pub fn rutas(&self) -> Vec<String> {
-        self.0
-            .sugerencias
-            .borrow()
-            .iter()
-            .map(|s| s.ruta.as_str().to_owned())
-            .collect()
+        self.0.lista.rutas()
     }
 
     /// Título del estado vacío a la vista, si lo hay (pruebas).
     #[cfg(test)]
     pub fn titulo_vacio(&self) -> Option<String> {
-        (self.0.paginas.visible_child_name().as_deref() == Some("vacio"))
-            .then(|| self.0.vacio.title().to_string())
+        self.0.lista.titulo_vacio()
     }
 }

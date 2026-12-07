@@ -120,6 +120,18 @@ impl Window {
                 w.0.panel.mostrar_parecidas();
                 w.refresh_panel_parecidas();
             }),
+            simple("buscar-por-significado", |w| w.buscar_por_significado()),
+            simple("parecidas-seccion", |w| {
+                w.0.right_split.set_show_sidebar(true);
+                w.0.panel.mostrar_parecidas();
+                // Después de las preferencias, para que el alcance guardado no lo pise.
+                w.con_preferencias_parecidas(|w| {
+                    if let Some(p) = w.0.panel.parecidas() {
+                        p.elegir_seccion();
+                    }
+                    w.refresh_panel_parecidas();
+                });
+            }),
             simple("insertar-argumento", |w| {
                 w.0.code_editor.insertar_bloque_argumento();
                 w.refresh_panel_falacias();
@@ -1019,6 +1031,18 @@ impl Window {
             "Notas parecidas a la abierta",
             "panel-parecidas",
             Some("Ctrl+Alt+K"),
+            false,
+        ),
+        (
+            "Notas parecidas a esta sección",
+            "parecidas-seccion",
+            None,
+            false,
+        ),
+        (
+            "Buscar por significado…",
+            "buscar-por-significado",
+            None,
             false,
         ),
         (
