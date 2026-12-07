@@ -47,6 +47,7 @@ también están en la **paleta de comandos** (`Ctrl+Mayús+P`).
 | Agregar un cursor | `Alt+clic` o `Alt+arrastre` |
 | Agregar un cursor arriba / abajo (por columnas) | `Ctrl+Alt+↑` / `Ctrl+Alt+↓` |
 | Volver a un solo cursor | `Esc` |
+| Ampliar el diagrama Mermaid del cursor | `Ctrl+Enter` |
 | Autocompletado: elegir / aceptar / cerrar | `↑` `↓` / `Enter` o `Tab` / `Esc` |
 
 ## Galería de la nota

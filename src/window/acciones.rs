@@ -606,6 +606,10 @@ impl Window {
         ));
         section.add(adw::ShortcutsItem::new("Volver a un solo cursor", "Escape"));
         section.add(adw::ShortcutsItem::new(
+            "Ampliar el diagrama Mermaid del cursor",
+            "<Control>Return",
+        ));
+        section.add(adw::ShortcutsItem::new(
             "Exportar la nota como HTML",
             "<Control><Shift>e",
         ));
