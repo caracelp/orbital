@@ -1251,6 +1251,7 @@ impl Window {
                     this.0.code_editor.refrescar_manijas();
                     this.0.code_editor.reanalizar_ortografia();
                     this.0.code_editor.render_now();
+                    this.recargar_parecidas();
                 }
             },
             move |r| {

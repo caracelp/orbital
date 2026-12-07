@@ -6,7 +6,10 @@
 //! actualizar toman los dos), así nunca se bloquean entre sí.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
+use orbital_conexiones::modelo::Modelo;
 use orbital_conexiones::{Alcance, Motor, Opciones, SinSugerencias};
 
 use super::*;
@@ -30,6 +33,15 @@ pub(super) struct EstadoParecidas {
     excluir: RefCell<Vec<String>>,
     /// Alcance guardado (se aplica al panel cuando se crea).
     por_seccion: Cell<bool>,
+    /// Modelo de significado (US5): pedido en Preferencias, cargándose o cargado.
+    modelo_pedido: Cell<bool>,
+    modelo_cargando: Cell<bool>,
+    modelo_activo: Cell<bool>,
+    /// Corta una activación en curso (otra bóveda, o se apagó el modelo).
+    cancelar_modelo: RefCell<Option<Arc<AtomicBool>>>,
+    /// Último pedido al motor: el modelo se libera tras un rato sin uso y con el panel cerrado.
+    ultimo_uso: Cell<Option<Instant>>,
+    liberador: RefCell<Option<glib::SourceId>>,
 }
 
 impl EstadoParecidas {
@@ -42,6 +54,15 @@ impl EstadoParecidas {
     pub(super) fn reiniciar(&self) {
         *self.motor.borrow_mut() = Arc::default();
         self.armado.set(false);
+        self.cortar_activacion();
+        self.modelo_activo.set(false);
+    }
+
+    fn cortar_activacion(&self) {
+        if let Some(c) = self.cancelar_modelo.take() {
+            c.store(true, Ordering::Relaxed);
+        }
+        self.modelo_cargando.set(false);
     }
 }
 
@@ -60,6 +81,7 @@ pub(super) fn actualizar_motor(
 }
 
 /// Lo necesario para usar el motor desde otro hilo (lo arma si falta).
+#[derive(Clone)]
 struct Pedido {
     indice: Arc<std::sync::RwLock<orbital_vault::SearchIndex>>,
     motor: MotorCompartido,
@@ -70,6 +92,10 @@ struct Pedido {
 impl Pedido {
     /// Corre `f` con el motor, armándolo antes si hace falta. Bloquea: va en otro hilo.
     fn con<R>(self, f: impl FnOnce(&Motor) -> R) -> Option<R> {
+        self.con_mut(|m| f(m))
+    }
+
+    fn con_mut<R>(self, f: impl FnOnce(&mut Motor) -> R) -> Option<R> {
         let armado = self.motor.lock().ok().is_some_and(|g| g.is_some());
         if !armado {
             let idx = self.indice.read().ok()?;
@@ -78,9 +104,36 @@ impl Pedido {
                 *g = Some(Motor::construir(&idx, &self.raiz, self.opciones));
             }
         }
-        let g = self.motor.lock().ok()?;
-        Some(f(g.as_ref()?))
+        let mut g = self.motor.lock().ok()?;
+        Some(f(g.as_mut()?))
     }
+}
+
+/// Segundos sin uso (y con el panel cerrado) antes de soltar el modelo.
+fn segundos_liberar() -> u64 {
+    std::env::var("ORBITAL_CONEXIONES_LIBERAR_SEG")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(300)
+}
+
+/// Guarda en la caché los vectores del motor (si tiene el modelo). Bloquea.
+fn guardar_cache(motor: &MotorCompartido, raiz: &Path) {
+    let vectores = match motor.lock() {
+        Ok(g) => g
+            .as_ref()
+            .map(Motor::vectores_para_cache)
+            .unwrap_or_default(),
+        Err(_) => return,
+    };
+    if vectores.is_empty() {
+        return;
+    }
+    let _ = orbital_conexiones::cache::escribir(
+        &crate::parecidas_panel::archivo_cache(raiz),
+        orbital_conexiones::modelo::ID,
+        vectores.iter().map(|(h, v)| (*h, v)),
+    );
 }
 
 impl Window {
@@ -99,35 +152,227 @@ impl Window {
         })
     }
 
-    /// Lee las preferencias de Notas parecidas fuera del hilo de la interfaz (una vez) y sigue
-    /// con `despues`.
+    /// Aplica las preferencias de Notas parecidas (en memoria, cargadas con el estado de la app;
+    /// las de fábrica sin persistencia) y sigue con `despues`.
     pub(super) fn con_preferencias_parecidas(&self, despues: impl FnOnce(Window) + 'static) {
-        if self.0.parecidas.preferencias.get() {
-            despues(self.clone());
-            return;
-        }
-        let weak = Rc::downgrade(&self.0);
-        let persist = self.0.persist.get();
-        glib::spawn_future_local(async move {
-            let pref = if persist {
-                gio::spawn_blocking(|| AppState::load().parecidas)
-                    .await
-                    .unwrap_or_default()
+        if !self.0.parecidas.preferencias.get() {
+            let pref = if self.0.persist.get() {
+                crate::parecidas_panel::preferencias()
             } else {
                 crate::state::Parecidas::default()
             };
-            let Some(i) = weak.upgrade() else { return };
-            let w = Window(i);
-            if !w.0.parecidas.preferencias.get() {
-                *w.0.parecidas.excluir.borrow_mut() = pref.excluir;
-                w.0.parecidas.por_seccion.set(pref.por_seccion);
-                if let Some(p) = w.0.panel.parecidas() {
-                    p.set_por_seccion(pref.por_seccion);
-                }
-                w.0.parecidas.preferencias.set(true);
+            let e = &self.0.parecidas;
+            *e.excluir.borrow_mut() = pref.excluir;
+            e.por_seccion.set(pref.por_seccion);
+            e.modelo_pedido.set(pref.modelo);
+            if let Some(p) = self.0.panel.parecidas() {
+                p.set_por_seccion(pref.por_seccion);
             }
-            despues(w);
+            e.preferencias.set(true);
+        }
+        despues(self.clone());
+    }
+
+    /// Preferencias cambiadas desde el diálogo: carpetas excluidas (se rearma el motor) y modelo.
+    pub(super) fn recargar_parecidas(&self) {
+        let e = &self.0.parecidas;
+        if !e.preferencias.get() || !self.0.persist.get() {
+            return;
+        }
+        let pref = crate::parecidas_panel::preferencias();
+        if *e.excluir.borrow() != pref.excluir {
+            *e.excluir.borrow_mut() = pref.excluir;
+            e.reiniciar();
+        }
+        if e.modelo_pedido.get() != pref.modelo {
+            e.modelo_pedido.set(pref.modelo);
+            if !pref.modelo {
+                self.liberar_modelo();
+            }
+        }
+        self.refresh_panel_parecidas();
+    }
+
+    /// Activa el modelo en otro hilo si está pedido, descargado y todavía no cargado: arma el
+    /// motor si falta, reusa la caché y calcula el resto con avance en la etiqueta del panel.
+    fn asegurar_modelo(&self, pedido: &Pedido) {
+        let e = &self.0.parecidas;
+        e.ultimo_uso.set(Some(Instant::now()));
+        self.programar_liberacion();
+        if !e.modelo_pedido.get() || e.modelo_activo.get() || e.modelo_cargando.get() {
+            return;
+        }
+        let dir = crate::parecidas_panel::dir_modelo();
+        e.modelo_cargando.set(true);
+        let cancelar = Arc::new(AtomicBool::new(false));
+        *e.cancelar_modelo.borrow_mut() = Some(cancelar.clone());
+        let hechas = Arc::new(AtomicUsize::new(0));
+        let total = Arc::new(AtomicUsize::new(0));
+        let pedido = pedido.clone();
+        let this = self.clone();
+        // El avance, cada medio segundo mientras dura.
+        let (h, tt) = (hechas.clone(), total.clone());
+        let weak = Rc::downgrade(&self.0);
+        glib::timeout_add_local(Duration::from_millis(500), move || {
+            let Some(i) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if !i.parecidas.modelo_cargando.get() {
+                return glib::ControlFlow::Break;
+            }
+            if let Some(p) = i.panel.parecidas() {
+                let (h, t) = (h.load(Ordering::Relaxed), tt.load(Ordering::Relaxed));
+                p.set_estado(&match (h * 100).checked_div(t) {
+                    None => "Cargando el modelo de significado…".to_owned(),
+                    Some(pc) => format!("Preparando el modelo de significado… {pc} %"),
+                });
+            }
+            glib::ControlFlow::Continue
         });
+        let raiz = pedido.raiz.clone();
+        let motor = pedido.motor.clone();
+        let c2 = cancelar.clone();
+        glib::spawn_future_local(async move {
+            let r = gio::spawn_blocking(move || -> Result<(), String> {
+                let modelo = Arc::new(Modelo::cargar(&dir).map_err(|e| e.to_string())?);
+                let pendientes = pedido
+                    .clone()
+                    .con(Motor::pendientes_modelo)
+                    .ok_or("sin motor")?;
+                let guardados = orbital_conexiones::cache::leer(
+                    &crate::parecidas_panel::archivo_cache(&raiz),
+                    orbital_conexiones::modelo::ID,
+                );
+                total.store(pendientes.len(), Ordering::Relaxed);
+                let calculados = orbital_conexiones::calcular(
+                    &modelo,
+                    &raiz,
+                    &pendientes,
+                    &guardados,
+                    &mut |h, _| hechas.store(h, Ordering::Relaxed),
+                    &c2,
+                )
+                .ok_or("cancelada")?;
+                if c2.load(Ordering::Relaxed) {
+                    return Err("cancelada".into());
+                }
+                pedido
+                    .con_mut(|m| m.instalar_modelo(modelo, calculados))
+                    .ok_or("sin motor")?;
+                guardar_cache(&motor, &raiz);
+                Ok(())
+            })
+            .await
+            .unwrap_or_else(|_| Err("falló".into()));
+            let e = &this.0.parecidas;
+            // Otra activación o un reinicio la reemplazaron: no se toca nada.
+            let vigente = e
+                .cancelar_modelo
+                .borrow()
+                .as_ref()
+                .is_some_and(|c| Arc::ptr_eq(c, &cancelar));
+            if !vigente {
+                return;
+            }
+            e.cancelar_modelo.take();
+            e.modelo_cargando.set(false);
+            match r {
+                Ok(()) => {
+                    e.modelo_activo.set(true);
+                    this.refresh_panel_parecidas();
+                }
+                Err(err) => {
+                    e.modelo_pedido.set(false);
+                    if let Some(p) = this.0.panel.parecidas() {
+                        p.set_estado(
+                            "No se pudo cargar el modelo: parecido por palabras en común.",
+                        );
+                    }
+                    eprintln!("Notas parecidas: no se pudo cargar el modelo: {err}");
+                }
+            }
+        });
+    }
+
+    /// Revisa de a ratos si el modelo lleva mucho sin uso con el panel cerrado.
+    fn programar_liberacion(&self) {
+        if self.0.parecidas.liberador.borrow().is_some() {
+            return;
+        }
+        let espera = segundos_liberar();
+        let weak = Rc::downgrade(&self.0);
+        let id = glib::timeout_add_seconds_local(espera.clamp(1, 60) as u32, move || {
+            let Some(i) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let w = Window(i);
+            let e = &w.0.parecidas;
+            if !e.modelo_activo.get() && !e.modelo_cargando.get() {
+                e.liberador.take();
+                return glib::ControlFlow::Break;
+            }
+            let a_la_vista = w.0.right_split.shows_sidebar() && w.0.panel.modo() == "parecidas";
+            let quieto = e
+                .ultimo_uso
+                .get()
+                .is_none_or(|u| u.elapsed() >= Duration::from_secs(espera));
+            if quieto && !a_la_vista && e.modelo_activo.get() {
+                e.liberador.take();
+                w.liberar_modelo();
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        });
+        *self.0.parecidas.liberador.borrow_mut() = Some(id);
+    }
+
+    /// Suelta el modelo (guardando antes la caché), en otro hilo.
+    fn liberar_modelo(&self) {
+        let e = &self.0.parecidas;
+        e.cortar_activacion();
+        if !e.modelo_activo.replace(false) {
+            return;
+        }
+        let motor = e.motor();
+        let Some(raiz) = self.0.vault.borrow().as_ref().map(|v| v.root().to_owned()) else {
+            return;
+        };
+        glib::spawn_future_local(async move {
+            let _ = gio::spawn_blocking(move || {
+                guardar_cache(&motor, &raiz);
+                if let Ok(mut g) = motor.lock()
+                    && let Some(m) = g.as_mut()
+                {
+                    m.liberar_modelo();
+                }
+            })
+            .await;
+        });
+    }
+
+    /// El modelo está cargado en el motor (pruebas).
+    #[cfg(test)]
+    pub(super) fn modelo_parecidas_activo(&self) -> bool {
+        self.0.parecidas.modelo_activo.get()
+    }
+
+    /// Pide el modelo como si estuviera activado en Preferencias (pruebas).
+    #[cfg(test)]
+    pub(super) fn pedir_modelo_parecidas(&self) {
+        self.con_preferencias_parecidas(|w| {
+            w.0.parecidas.modelo_pedido.set(true);
+            w.refresh_panel_parecidas();
+        });
+    }
+
+    /// Al cerrar: guarda la caché de vectores si el modelo está cargado (bloquea un momento).
+    pub(super) fn guardar_cache_parecidas(&self) {
+        if !self.0.parecidas.modelo_activo.get() {
+            return;
+        }
+        if let Some(raiz) = self.0.vault.borrow().as_ref().map(|v| v.root().to_owned()) {
+            guardar_cache(&self.0.parecidas.motor(), &raiz);
+        }
     }
 
     /// Abre una sugerencia en su línea.
@@ -169,6 +414,9 @@ impl Window {
                 let w = Window(i);
                 w.0.parecidas.por_seccion.set(por_seccion);
                 if w.0.persist.get() && w.0.parecidas.preferencias.get() {
+                    let mut p = crate::parecidas_panel::preferencias();
+                    p.por_seccion = por_seccion;
+                    crate::parecidas_panel::set_preferencias(p);
                     glib::spawn_future_local(async move {
                         let _ = gio::spawn_blocking(move || {
                             let mut s = AppState::load();
@@ -249,6 +497,7 @@ impl Window {
         } else {
             Alcance::Nota
         };
+        self.asegurar_modelo(&pedido);
         let generacion = i.parecidas.generacion.get() + 1;
         i.parecidas.generacion.set(generacion);
         let ruta = entry.path.clone();
@@ -269,7 +518,13 @@ impl Window {
                 return;
             };
             i.parecidas.armado.set(true);
-            p.set_estado("Parecido por palabras en común.");
+            if !i.parecidas.modelo_cargando.get() {
+                p.set_estado(if i.parecidas.modelo_activo.get() {
+                    "Parecido por significado y palabras en común."
+                } else {
+                    "Parecido por palabras en común."
+                });
+            }
             p.mostrar(r.map_err(|e| match e {
                 SinSugerencias::MuyCorta => Vacio::MuyCorta,
                 SinSugerencias::NoIndexada => Vacio::NoIndexada,
@@ -344,6 +599,7 @@ impl Window {
                     )));
                     return;
                 };
+                w.asegurar_modelo(&pedido);
                 glib::spawn_future_local(async move {
                     let r = gio::spawn_blocking(move || pedido.con(|m| m.buscar(&frase, CANTIDAD)))
                         .await

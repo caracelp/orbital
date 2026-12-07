@@ -207,6 +207,10 @@ pub(super) fn conectar(this: &Window, app: &adw::Application) {
     {
         let weak = Rc::downgrade(&this.0);
         this.0.window.connect_close_request(move |win| {
+            // Los vectores del modelo de Notas parecidas que todavía no están en la caché (080).
+            if let Some(i) = weak.upgrade() {
+                Window(i).guardar_cache_parecidas();
+            }
             if let Some(i) = weak.upgrade()
                 && i.persist.get()
             {

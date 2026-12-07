@@ -264,3 +264,63 @@ fn parecidas_enlaza_y_conecta_con_deshacer() {
         let _ = std::fs::remove_dir_all(&root);
     });
 }
+
+/// US5: con el modelo pedido y presente, se carga en otro hilo, se guarda la caché y se suelta
+/// sin uso con el panel cerrado. Necesita el modelo preparado (`ORBITAL_MODELO_DIR`).
+#[test]
+#[ignore = "requiere GTK y ORBITAL_MODELO_DIR"]
+fn parecidas_modelo_se_carga_y_se_suelta() {
+    let Some(dir) = std::env::var_os("ORBITAL_MODELO_DIR") else {
+        eprintln!("sin ORBITAL_MODELO_DIR: se salta");
+        return;
+    };
+    // SAFETY: la prueba corre sola en su proceso, antes de que nadie lea el entorno.
+    unsafe { std::env::set_var("ORBITAL_CONEXIONES_LIBERAR_SEG", "1") };
+    let app = app("Modelo");
+    glib::MainContext::default().block_on(async {
+        let root = boveda("modelo");
+        let cache = root.with_extension("cache");
+        *crate::parecidas_panel::DIRS_PRUEBA.lock().unwrap() =
+            Some((PathBuf::from(&dir), cache.clone()));
+        let window = ventana(&app, &root).await;
+        abrir(&window, "mascotas/Mi perro Tango.md").await;
+        gio::prelude::ActionGroupExt::activate_action(&window.0.window, "panel-parecidas", None);
+        let p = window.0.panel.parecidas().expect("panel creado");
+        window.pedir_modelo_parecidas();
+        let w = window.clone();
+        assert!(
+            esperar(|| w.modelo_parecidas_activo()).await,
+            "se carga el modelo: {}",
+            p.estado()
+        );
+        assert!(
+            esperar(|| p.estado().contains("significado")).await,
+            "{}",
+            p.estado()
+        );
+        assert!(!p.rutas().is_empty());
+        let archivo = crate::parecidas_panel::archivo_cache(&root);
+        assert!(
+            archivo.exists(),
+            "se guardó la caché en {}",
+            archivo.display()
+        );
+
+        // Con el panel cerrado y sin uso, se suelta (la caché queda).
+        window.0.right_split.set_show_sidebar(false);
+        let w = window.clone();
+        let mut sigue = true;
+        for _ in 0..80 {
+            glib::timeout_future(Duration::from_millis(100)).await;
+            if !w.modelo_parecidas_activo() {
+                sigue = false;
+                break;
+            }
+        }
+        assert!(!sigue, "el modelo se suelta");
+        assert!(archivo.exists());
+        *crate::parecidas_panel::DIRS_PRUEBA.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&cache);
+    });
+}

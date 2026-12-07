@@ -5,6 +5,8 @@
 //! desde otro hilo.
 
 pub mod cache;
+#[cfg(feature = "descarga")]
+pub mod descarga;
 pub mod lexico;
 pub mod modelo;
 pub mod raices;

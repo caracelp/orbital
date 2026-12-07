@@ -9,6 +9,61 @@ use std::rc::Rc;
 use adw::prelude::*;
 use orbital_conexiones::{Estado, Sugerencia, Tipo};
 
+thread_local! {
+    /// Preferencias de Notas parecidas en memoria (se cargan con el estado de la app).
+    static PREFERENCIAS: RefCell<crate::state::Parecidas> = RefCell::default();
+}
+
+pub fn preferencias() -> crate::state::Parecidas {
+    PREFERENCIAS.with_borrow(Clone::clone)
+}
+
+pub fn set_preferencias(p: crate::state::Parecidas) {
+    PREFERENCIAS.set(p);
+}
+
+/// Pruebas: carpetas propias en lugar de las del usuario (`(modelo, cachés)`).
+#[cfg(test)]
+pub static DIRS_PRUEBA: std::sync::Mutex<Option<(std::path::PathBuf, std::path::PathBuf)>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(test)]
+fn dirs_prueba() -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    DIRS_PRUEBA.lock().ok()?.clone()
+}
+
+/// Carpeta del modelo de significado descargado.
+pub fn dir_modelo() -> std::path::PathBuf {
+    #[cfg(test)]
+    if let Some((m, _)) = dirs_prueba() {
+        return m;
+    }
+    gtk::glib::user_data_dir()
+        .join("orbital")
+        .join("modelos")
+        .join(orbital_conexiones::modelo::CARPETA)
+}
+
+/// Carpeta de las cachés de Notas parecidas (todas las bóvedas).
+pub fn dir_caches() -> std::path::PathBuf {
+    #[cfg(test)]
+    if let Some((_, c)) = dirs_prueba() {
+        return c.join("orbital").join("conexiones");
+    }
+    gtk::glib::user_cache_dir()
+        .join("orbital")
+        .join("conexiones")
+}
+
+/// `vectores.bin` de una bóveda.
+pub fn archivo_cache(raiz: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(test)]
+    if let Some((_, c)) = dirs_prueba() {
+        return orbital_conexiones::cache::carpeta(&c, raiz).join("vectores.bin");
+    }
+    orbital_conexiones::cache::carpeta(&gtk::glib::user_cache_dir(), raiz).join("vectores.bin")
+}
+
 /// Por qué la lista está vacía.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Vacio {
@@ -482,6 +537,12 @@ impl PanelParecidas {
 
     pub fn marcar(&self, ruta: &str, estado: Estado) {
         self.0.lista.marcar(ruta, estado);
+    }
+
+    /// La etiqueta de estado (pruebas).
+    #[cfg(test)]
+    pub fn estado(&self) -> String {
+        self.0.estado.label().to_string()
     }
 
     pub fn set_estado(&self, texto: &str) {

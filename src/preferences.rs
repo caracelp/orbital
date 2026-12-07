@@ -33,6 +33,7 @@ pub fn show(
     page.add(&ortografia_group(persist, &dialog, on_lectura.clone()));
     page.add(&toc_group(persist, on_lectura.clone()));
     page.add(&indice_group(persist, on_lectura.clone()));
+    page.add(&parecidas_group(persist, &dialog, on_lectura.clone()));
     let group = adw::PreferencesGroup::builder()
         .title("Notas")
         .description("Se guardan en .orbital/config.yaml, dentro de la bóveda.")
@@ -116,6 +117,282 @@ pub fn show(
     });
     dialog.present(Some(parent));
     dialog
+}
+
+/// Grupo «Notas parecidas» (080): el modelo de significado opcional (con su descarga), las
+/// carpetas excluidas y borrar la caché o el modelo.
+fn parecidas_group(
+    persist: bool,
+    dialog: &adw::PreferencesDialog,
+    on_lectura: std::rc::Rc<dyn Fn()>,
+) -> adw::PreferencesGroup {
+    use crate::parecidas_panel::{dir_caches, dir_modelo, preferencias, set_preferencias};
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let group = adw::PreferencesGroup::builder()
+        .title("Notas parecidas")
+        .description("Sugerencias de notas relacionadas en la barra derecha (Ctrl+Alt+K).")
+        .build();
+    type Guardar = Rc<dyn Fn(&dyn Fn(&mut crate::state::Parecidas))>;
+    let guardar: Guardar = {
+        let on_lectura = on_lectura.clone();
+        Rc::new(move |cambiar| {
+            let mut p = preferencias();
+            let antes = p.clone();
+            cambiar(&mut p);
+            if p == antes {
+                return;
+            }
+            set_preferencias(p.clone());
+            on_lectura();
+            if persist {
+                glib::spawn_future_local(async move {
+                    let _ = gio::spawn_blocking(move || {
+                        let mut s = crate::state::AppState::load();
+                        s.parecidas = p;
+                        s.save()
+                    })
+                    .await;
+                });
+            }
+        })
+    };
+
+    let pref = preferencias();
+    let modelo = adw::SwitchRow::builder()
+        .title("Usar modelo de significado")
+        .subtitle(
+            "Encuentra notas que hablan de lo mismo con otras palabras. Se descarga una vez \
+             (76 MB); las notas no salen de tu computadora.",
+        )
+        .active(pref.modelo)
+        .build();
+    let barra = gtk::ProgressBar::builder()
+        .valign(gtk::Align::Center)
+        .width_request(140)
+        .build();
+    let cancelar = gtk::Button::builder()
+        .label("Cancelar")
+        .valign(gtk::Align::Center)
+        .build();
+    let progreso = adw::ActionRow::builder()
+        .title("Descargando el modelo…")
+        .visible(false)
+        .build();
+    progreso.add_suffix(&barra);
+    progreso.add_suffix(&cancelar);
+    let excluir = adw::EntryRow::builder()
+        .title("Carpetas excluidas (separadas por comas)")
+        .text(pref.excluir.join(", "))
+        .show_apply_button(true)
+        .build();
+    let borrar_cache = adw::ButtonRow::builder()
+        .title("Borrar caché de Notas parecidas")
+        .build();
+    let borrar_modelo = adw::ButtonRow::builder()
+        .title("Borrar modelo descargado")
+        .css_classes(["destructive-action"])
+        .build();
+
+    // Cambiar el interruptor desde el código no vuelve a avisar.
+    let silencio = Rc::new(Cell::new(false));
+    let apagar = {
+        let (modelo, silencio) = (modelo.clone(), silencio.clone());
+        Rc::new(move || {
+            silencio.set(true);
+            modelo.set_active(false);
+            silencio.set(false);
+        })
+    };
+    let descarga: Rc<std::cell::RefCell<Option<gio::Cancellable>>> = Rc::default();
+    let empezar_descarga = {
+        let (guardar, apagar, progreso, barra, dlg) = (
+            guardar.clone(),
+            apagar.clone(),
+            progreso.clone(),
+            barra.clone(),
+            dialog.downgrade(),
+        );
+        let descarga = descarga.clone();
+        Rc::new(move || {
+            let c = gio::Cancellable::new();
+            *descarga.borrow_mut() = Some(c.clone());
+            progreso.set_visible(true);
+            barra.set_fraction(0.0);
+            let hecho = Arc::new(AtomicU64::new(0));
+            let h = hecho.clone();
+            let b = barra.downgrade();
+            let total = orbital_conexiones::descarga::total() as f64;
+            let reloj = glib::timeout_add_local(std::time::Duration::from_millis(200), move || {
+                let Some(b) = b.upgrade() else {
+                    return glib::ControlFlow::Break;
+                };
+                b.set_fraction(h.load(Ordering::Relaxed) as f64 / total);
+                glib::ControlFlow::Continue
+            });
+            let (guardar, apagar, progreso, dlg, descarga) = (
+                guardar.clone(),
+                apagar.clone(),
+                progreso.clone(),
+                dlg.clone(),
+                descarga.clone(),
+            );
+            glib::spawn_future_local(async move {
+                let r = gio::spawn_blocking(move || {
+                    orbital_conexiones::descarga::descargar(
+                        &dir_modelo(),
+                        &mut |n, _| hecho.store(n, Ordering::Relaxed),
+                        &c,
+                    )
+                })
+                .await;
+                reloj.remove();
+                descarga.borrow_mut().take();
+                progreso.set_visible(false);
+                let aviso = match r {
+                    Ok(Ok(())) => {
+                        guardar(&|p| p.modelo = true);
+                        Some("Modelo descargado".to_owned())
+                    }
+                    Ok(Err(orbital_conexiones::descarga::Error::Cancelada)) => {
+                        apagar();
+                        None
+                    }
+                    Ok(Err(e)) => {
+                        apagar();
+                        Some(e.to_string())
+                    }
+                    Err(_) => {
+                        apagar();
+                        Some("No se pudo descargar el modelo".to_owned())
+                    }
+                };
+                if let (Some(a), Some(d)) = (aviso, dlg.upgrade()) {
+                    d.add_toast(adw::Toast::new(&a));
+                }
+            });
+        })
+    };
+    {
+        let descarga = descarga.clone();
+        cancelar.connect_clicked(move |_| {
+            if let Some(c) = descarga.borrow().as_ref() {
+                c.cancel();
+            }
+        });
+    }
+    {
+        let (guardar, apagar, silencio, dlg) = (
+            guardar.clone(),
+            apagar.clone(),
+            silencio.clone(),
+            dialog.downgrade(),
+        );
+        modelo.connect_active_notify(move |s| {
+            if silencio.get() {
+                return;
+            }
+            if !s.is_active() {
+                guardar(&|p| p.modelo = false);
+                return;
+            }
+            if orbital_conexiones::modelo::presente(&dir_modelo()) {
+                guardar(&|p| p.modelo = true);
+                return;
+            }
+            let Some(d) = dlg.upgrade() else { return };
+            let confirmar = adw::AlertDialog::builder()
+                .heading("¿Descargar el modelo de significado?")
+                .body(
+                    "Son 76 MB, una sola vez, desde Hugging Face (blink-multilingual-64M-int8, \
+                     licencia MIT). Orbital no envía nada de tus notas.",
+                )
+                .default_response("descargar")
+                .close_response("cancelar")
+                .build();
+            confirmar.add_response("cancelar", "Cancelar");
+            confirmar.add_response("descargar", "Descargar");
+            confirmar.set_response_appearance("descargar", adw::ResponseAppearance::Suggested);
+            let (apagar, empezar) = (apagar.clone(), empezar_descarga.clone());
+            confirmar.connect_response(None, move |_, r| {
+                if r == "descargar" {
+                    empezar();
+                } else {
+                    apagar();
+                }
+            });
+            confirmar.present(Some(&d));
+        });
+    }
+    {
+        let guardar = guardar.clone();
+        excluir.connect_apply(move |e| {
+            let lista: Vec<String> = e
+                .text()
+                .split(',')
+                .map(|c| c.trim().trim_matches('/').to_owned())
+                .filter(|c| !c.is_empty())
+                .collect();
+            guardar(&|p| p.excluir = lista.clone());
+        });
+    }
+    {
+        let dlg = dialog.downgrade();
+        borrar_cache.connect_activated(move |_| {
+            let dlg = dlg.clone();
+            glib::spawn_future_local(async move {
+                let r = gio::spawn_blocking(|| {
+                    let d = dir_caches();
+                    if d.exists() {
+                        std::fs::remove_dir_all(d)
+                    } else {
+                        Ok(())
+                    }
+                })
+                .await;
+                if let Some(d) = dlg.upgrade() {
+                    d.add_toast(adw::Toast::new(match r {
+                        Ok(Ok(())) => "Caché borrada",
+                        _ => "No se pudo borrar la caché",
+                    }));
+                }
+            });
+        });
+    }
+    {
+        let (guardar, apagar, dlg) = (guardar.clone(), apagar.clone(), dialog.downgrade());
+        borrar_modelo.connect_activated(move |_| {
+            apagar();
+            guardar(&|p| p.modelo = false);
+            let dlg = dlg.clone();
+            glib::spawn_future_local(async move {
+                let r = gio::spawn_blocking(|| {
+                    let d = dir_modelo();
+                    if d.exists() {
+                        std::fs::remove_dir_all(d)
+                    } else {
+                        Ok(())
+                    }
+                })
+                .await;
+                if let Some(d) = dlg.upgrade() {
+                    d.add_toast(adw::Toast::new(match r {
+                        Ok(Ok(())) => "Modelo borrado",
+                        _ => "No se pudo borrar el modelo",
+                    }));
+                }
+            });
+        });
+    }
+    group.add(&modelo);
+    group.add(&progreso);
+    group.add(&excluir);
+    group.add(&borrar_cache);
+    group.add(&borrar_modelo);
+    group
 }
 
 /// Grupo «Editor»: los números de línea de la vista Código (054).
