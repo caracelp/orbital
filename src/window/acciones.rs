@@ -115,6 +115,11 @@ impl Window {
                 w.0.panel.mostrar_falacias();
                 w.refresh_panel_falacias();
             }),
+            simple("panel-parecidas", |w| {
+                w.0.right_split.set_show_sidebar(true);
+                w.0.panel.mostrar_parecidas();
+                w.refresh_panel_parecidas();
+            }),
             simple("insertar-argumento", |w| {
                 w.0.code_editor.insertar_bloque_argumento();
                 w.refresh_panel_falacias();
@@ -522,6 +527,7 @@ impl Window {
         app.set_accels_for_action("win.galeria-lateral", &["<Control><Alt>g"]);
         app.set_accels_for_action("win.panel-poesia", &["<Control><Alt>l"]);
         app.set_accels_for_action("win.panel-logica", &["<Control><Alt>a"]);
+        app.set_accels_for_action("win.panel-parecidas", &["<Control><Alt>k"]);
         app.set_accels_for_action("win.ver-flashcards", &["<Control><Alt>r"]);
         app.set_accels_for_action("win.journal", &["<Control><Alt>d"]);
         app.set_accels_for_action("win.archive", &["<Control><Shift>a"]);
@@ -1007,6 +1013,12 @@ impl Window {
             "Lógica y Falacias (panel y guía offline)",
             "panel-logica",
             Some("Ctrl+Alt+A"),
+            false,
+        ),
+        (
+            "Notas parecidas a la abierta",
+            "panel-parecidas",
+            Some("Ctrl+Alt+K"),
             false,
         ),
         (

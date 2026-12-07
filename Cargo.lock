@@ -1288,10 +1288,7 @@ name = "orbital-conexiones"
 version = "0.1.0"
 dependencies = [
  "divan",
- "gio",
  "orbital-vault",
- "sha2",
- "soup3",
  "xxhash-rust",
 ]
 

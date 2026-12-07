@@ -14,7 +14,7 @@ license = "GPL-3.0-or-later"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 adw = { version = "0.9.2", package = "libadwaita", features = ["v1_8"] }
 gtk = { version = "0.11.5", package = "gtk4", features = ["v4_14"] }
-orbital-conexiones = { version = "0.1.0", path = "crates/orbital-conexiones", features = ["descarga"] }
+orbital-conexiones = { version = "0.1.0", path = "crates/orbital-conexiones" }
 orbital-diagramas = { version = "0.1.0", path = "crates/orbital-diagramas" }
 # 061: sincronización con Google Drive (solo se usa si la bóveda está conectada).
 orbital-drive = { version = "0.1.0", path = "crates/orbital-drive" }

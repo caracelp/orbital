@@ -1,0 +1,178 @@
+//! Pruebas GTK en proceso de Notas parecidas (080): sin elegir el modo no se arma nada; con el
+//! modo a la vista, la lista sigue a la nota abierta; una nota corta muestra su estado vacío; un
+//! cambio guardado entra al motor.
+
+use super::*;
+use std::time::Duration;
+
+async fn esperar(mut f: impl FnMut() -> bool) -> bool {
+    for _ in 0..300 {
+        if f() {
+            return true;
+        }
+        glib::timeout_future(Duration::from_millis(20)).await;
+    }
+    false
+}
+
+fn app(nombre: &str) -> adw::Application {
+    adw::init().expect("se necesita acceso a GTK");
+    crate::style::apply();
+    let app = adw::Application::builder()
+        .application_id(format!("io.github.caracelp.Orbital.Parecidas080.{nombre}"))
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(None::<&gio::Cancellable>).unwrap();
+    app
+}
+
+fn copiar(desde: &Path, hasta: &Path) {
+    std::fs::create_dir_all(hasta).unwrap();
+    for e in std::fs::read_dir(desde).unwrap().flatten() {
+        let destino = hasta.join(e.file_name());
+        if e.path().is_dir() {
+            copiar(&e.path(), &destino);
+        } else {
+            std::fs::copy(e.path(), destino).unwrap();
+        }
+    }
+}
+
+/// Copia de la bóveda temática del núcleo, con un nombre no ASCII.
+fn boveda(nombre: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "orbital-080-{nombre}-Bóveda ñandú-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    copiar(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("crates/orbital-conexiones/tests/boveda-tematica"),
+        &root,
+    );
+    std::fs::write(root.join("corta.md"), "Hola.\n").unwrap();
+    root
+}
+
+async fn ventana(app: &adw::Application, root: &Path) -> Window {
+    let window = Window::new(app);
+    window.set_persist(false);
+    window.0.window.set_default_size(1440, 900);
+    let v = orbital_vault::open(root).unwrap();
+    let tree = build_tree(v.entries());
+    window.show_vault(v, tree, orbital_vault::NoteMeta::default());
+    window.0.window.present();
+    let w = window.clone();
+    assert!(
+        esperar(|| w.0.search_index.borrow().is_some()).await,
+        "se arma el índice de búsqueda"
+    );
+    window
+}
+
+async fn abrir(window: &Window, ruta: &str) {
+    window.show_path(ruta);
+    let w = window.clone();
+    assert!(
+        esperar(|| w
+            .0
+            .current_entry
+            .borrow()
+            .as_ref()
+            .is_some_and(|e| e.path.as_str() == ruta))
+        .await,
+        "se abre {ruta}"
+    );
+}
+
+/// Con `ORBITAL_CAPTURA_DIR`, guarda la ventana como PNG.
+async fn captura(window: &Window, nombre: &str) {
+    let Some(dir) = std::env::var_os("ORBITAL_CAPTURA_DIR") else {
+        return;
+    };
+    glib::timeout_future(Duration::from_millis(400)).await;
+    let v = &window.0.window;
+    let pintable = gtk::WidgetPaintable::new(Some(v));
+    let snap = gtk::Snapshot::new();
+    pintable.snapshot(&snap, f64::from(v.width()), f64::from(v.height()));
+    let png = Path::new(&dir).join(format!("{nombre}.png"));
+    v.renderer()
+        .unwrap()
+        .render_texture(&snap.to_node().expect("cuadro"), None)
+        .save_to_png(&png)
+        .unwrap();
+    println!("Captura: {}", png.display());
+}
+
+fn carpeta(r: &str) -> &str {
+    r.split_once('/').map_or("", |(c, _)| c)
+}
+
+#[test]
+#[ignore = "requiere GTK"]
+fn parecidas_sigue_a_la_nota_y_se_arma_al_elegirlo() {
+    let app = app("Sigue");
+    glib::MainContext::default().block_on(async {
+        let root = boveda("sigue");
+        let window = ventana(&app, &root).await;
+        abrir(&window, "calculo/Derivadas.md").await;
+        glib::timeout_future(Duration::from_millis(200)).await;
+        assert!(
+            window.0.panel.parecidas().is_none(),
+            "el panel no existe hasta elegirlo"
+        );
+        assert!(
+            window.0.parecidas.motor().lock().unwrap().is_none(),
+            "sin elegir el modo no se arma el motor"
+        );
+
+        gio::prelude::ActionGroupExt::activate_action(&window.0.window, "panel-parecidas", None);
+        let p = window.0.panel.parecidas().expect("panel creado");
+        assert!(
+            esperar(|| !p.rutas().is_empty()).await,
+            "llegan sugerencias"
+        );
+        let rutas = p.rutas();
+        assert!(rutas.len() <= 20);
+        assert!(!rutas.iter().any(|r| r == "calculo/Derivadas.md"));
+        assert_eq!(carpeta(&rutas[0]), "calculo", "{rutas:?}");
+        captura(&window, "080-parecidas").await;
+
+        // Otra nota: la lista la sigue.
+        abrir(&window, "mascotas/Mi perro Tango.md").await;
+        assert!(
+            esperar(|| p.rutas().first().is_some_and(|r| carpeta(r) == "mascotas")).await,
+            "{:?}",
+            p.rutas()
+        );
+
+        // Una nota muy corta muestra su estado vacío.
+        abrir(&window, "corta.md").await;
+        assert!(
+            esperar(|| p.titulo_vacio().as_deref() == Some("Nota demasiado corta")).await,
+            "{:?}",
+            p.titulo_vacio()
+        );
+
+        // Un cambio en disco entra al motor: «corta» pasa a hablar de cocina.
+        std::fs::write(
+            root.join("corta.md"),
+            "Para la masa de la pizza se mezcla harina, agua, sal y levadura y se deja levar.\n",
+        )
+        .unwrap();
+        window.update_search_index(RelPath::new("corta.md").unwrap(), false);
+        let w = window.clone();
+        assert!(
+            esperar(|| {
+                w.refresh_panel_parecidas();
+                p.rutas()
+                    .first()
+                    .is_some_and(|r| carpeta(r) == "cocina" || r == "apuntes mixtos.md")
+            })
+            .await,
+            "{:?}",
+            p.rutas()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    });
+}

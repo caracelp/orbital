@@ -6,6 +6,8 @@
 //! - **Grafo**: la nota abierta y sus vecinos (decisión de la usuaria: grafo local real).
 //! - **Galería** (034): las imágenes y los videos de la nota abierta ([`GaleriaLateral`]), que
 //!   se arma recién la primera vez que se elige.
+//! - **Notas parecidas** (080): las notas o secciones más parecidas a la abierta
+//!   ([`PanelParecidas`]), también armado al elegirlo por primera vez.
 //!
 //! Solo muestra: los datos los arma la ventana. El grafo local se pide solo con su modo a la vista.
 
@@ -17,6 +19,7 @@ use crate::editor::right_sidebar::RightSidebar;
 use crate::falacias_panel::PanelFalacias;
 use crate::galeria_lateral::GaleriaLateral;
 use crate::grafo::{GrafoDatos, VistaGrafo};
+use crate::parecidas_panel::PanelParecidas;
 use crate::poesia_panel::PanelPoesia;
 
 /// Datos de «Metadatos de la nota».
@@ -33,6 +36,7 @@ type AbrirFn = Box<dyn Fn(&str)>;
 type CrearGaleriaFn = Box<dyn Fn(&GaleriaLateral)>;
 type CrearPoesiaFn = Box<dyn Fn(&PanelPoesia)>;
 type CrearFalaciasFn = Box<dyn Fn(&PanelFalacias)>;
+type CrearParecidasFn = Box<dyn Fn(&PanelParecidas)>;
 
 struct Inner {
     root: gtk::Box,
@@ -58,6 +62,10 @@ struct Inner {
     /// Panel de Lógica y Falacias (022), creado recién al abrirlo por primera vez.
     falacias: RefCell<Option<PanelFalacias>>,
     al_crear_falacias: RefCell<Option<CrearFalaciasFn>>,
+    /// Notas parecidas (080), creado recién al abrirlo por primera vez.
+    parecidas: RefCell<Option<PanelParecidas>>,
+    al_crear_parecidas: RefCell<Option<CrearParecidasFn>>,
+    boton_parecidas: gtk::ToggleButton,
     boton_falacias: gtk::ToggleButton,
 }
 
@@ -119,11 +127,13 @@ impl PanelDerecho {
         let b_gal = crate::iconos::boton_alternable("tipo-imagen", "Galería de la nota");
         let b_poe = crate::iconos::boton_alternable("lirica", "Poesía y Rap");
         let b_log = crate::iconos::boton_alternable("logica", "Lógica y Falacias");
+        let b_par = crate::iconos::boton_alternable("parecidas", "Notas parecidas");
         b_ctx.set_group(Some(&b_prop));
         b_graf.set_group(Some(&b_prop));
         b_gal.set_group(Some(&b_prop));
         b_poe.set_group(Some(&b_prop));
         b_log.set_group(Some(&b_prop));
+        b_par.set_group(Some(&b_prop));
         b_prop.set_active(true);
         cabecera.append(&b_prop);
         cabecera.append(&b_ctx);
@@ -131,6 +141,7 @@ impl PanelDerecho {
         cabecera.append(&b_gal);
         cabecera.append(&b_poe);
         cabecera.append(&b_log);
+        cabecera.append(&b_par);
 
         // Propiedades: metadatos y etiquetas.
         let valores: [gtk::Label; 4] = std::array::from_fn(|_| {
@@ -279,6 +290,9 @@ impl PanelDerecho {
             falacias: RefCell::new(None),
             al_crear_falacias: RefCell::new(None),
             boton_falacias: b_log.clone(),
+            parecidas: RefCell::new(None),
+            al_crear_parecidas: RefCell::new(None),
+            boton_parecidas: b_par.clone(),
         }));
         for (idx, b) in this.0.botones_saltos.iter().enumerate() {
             let n_saltos = (idx + 1) as u8;
@@ -300,6 +314,7 @@ impl PanelDerecho {
             (b_gal, "galeria"),
             (b_poe, "lirica"),
             (b_log, "logica"),
+            (b_par, "parecidas"),
         ] {
             let weak = Rc::downgrade(&this.0);
             b.connect_toggled(move |b| {
@@ -328,6 +343,14 @@ impl PanelDerecho {
                         *i.falacias.borrow_mut() = Some(fpanel.clone());
                         if let Some(f) = i.al_crear_falacias.borrow().as_ref() {
                             f(&fpanel);
+                        }
+                    }
+                    if modo == "parecidas" && i.parecidas.borrow().is_none() {
+                        let p = PanelParecidas::new();
+                        i.stack.add_named(p.widget(), Some("parecidas"));
+                        *i.parecidas.borrow_mut() = Some(p.clone());
+                        if let Some(f) = i.al_crear_parecidas.borrow().as_ref() {
+                            f(&p);
                         }
                     }
                     let pagina = {
@@ -405,6 +428,20 @@ impl PanelDerecho {
         self.0.boton_falacias.set_active(true);
     }
 
+    pub fn parecidas(&self) -> Option<PanelParecidas> {
+        self.0.parecidas.borrow().clone()
+    }
+
+    /// Conecta la inicialización perezosa de Notas parecidas (080).
+    pub fn connect_parecidas(&self, f: impl Fn(&PanelParecidas) + 'static) {
+        *self.0.al_crear_parecidas.borrow_mut() = Some(Box::new(f));
+    }
+
+    /// Muestra el modo «Notas parecidas» en la barra derecha.
+    pub fn mostrar_parecidas(&self) {
+        self.0.boton_parecidas.set_active(true);
+    }
+
     /// Modo a la vista: `propiedades`, `contexto`, `grafo` o `galeria`.
     pub fn modo(&self) -> String {
         self.0
@@ -436,6 +473,7 @@ impl PanelDerecho {
             "galeria",
             "lirica",
             "logica",
+            "parecidas",
         ]
         .iter()
         .position(|m| *m == modo);

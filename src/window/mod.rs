@@ -52,6 +52,9 @@ mod listas;
 mod nota;
 mod operaciones;
 mod paneles;
+mod parecidas;
+#[cfg(test)]
+mod parecidas_tests;
 mod plantillas;
 mod plegado;
 mod propiedades;
@@ -142,6 +145,8 @@ struct Inner {
     search_index: RefCell<Option<Arc<std::sync::RwLock<orbital_vault::SearchIndex>>>>,
     /// Generación del índice para descartar construcciones viejas.
     search_gen: Cell<u64>,
+    /// Notas parecidas (080): el motor, armado al primer uso.
+    parecidas: parecidas::EstadoParecidas,
     tag_panel: crate::tag_panel::TagPanel,
     search_updates: RefCell<HashMap<RelPath, bool>>,
     search_updating: Cell<bool>,
@@ -422,6 +427,7 @@ impl Window {
             search_panel: search_panel.clone(),
             search_index: RefCell::new(None),
             search_gen: Cell::new(0),
+            parecidas: Default::default(),
             tag_panel,
             search_updates: RefCell::new(HashMap::new()),
             search_updating: Cell::new(false),

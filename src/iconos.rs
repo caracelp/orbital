@@ -107,6 +107,11 @@ pub(crate) const TRAZOS: &[(&str, &str)] = &[
         "logica",
         "M12 3v18M5 7h14M6 7l-3 7h6l-3-7zM18 7l-3 7h6l-3-7zM8 21h8",
     ),
+    // Notas parecidas (080): dos círculos que se superponen.
+    (
+        "parecidas",
+        "M3 12a6 6 0 1 0 12 0a6 6 0 1 0-12 0zM9 12a6 6 0 1 0 12 0a6 6 0 1 0-12 0z",
+    ),
     // Callouts de la vista formateada.
     ("callout-lapiz", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"),
     (
