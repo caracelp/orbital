@@ -24,7 +24,10 @@ pub enum Valor {
 
 impl Registro {
     pub fn campo(&self, nombre: &str) -> Option<&Valor> {
-        self.campos.iter().find(|(n, _)| n == nombre).map(|(_, v)| v)
+        self.campos
+            .iter()
+            .find(|(n, _)| n == nombre)
+            .map(|(_, v)| v)
     }
 
     pub fn texto(&self, nombre: &str) -> Option<&str> {

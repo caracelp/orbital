@@ -3,6 +3,7 @@
 //! Sin GTK.
 
 pub mod bibtex;
+pub mod catalogo;
 pub mod clave;
 pub mod csl_json;
 pub mod estilos;
@@ -15,3 +16,4 @@ pub mod persona;
 pub mod procesar;
 pub mod registro;
 pub mod texto;
+pub use catalogo::Catalogo;

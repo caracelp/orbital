@@ -41,9 +41,17 @@ impl Persona {
         match self {
             Persona::Institucional(n) if n.contains(',') => format!("{{{n}}}"),
             Persona::Institucional(n) => n.clone(),
-            Persona::Individual { apellido, nombre, particula } => {
+            Persona::Individual {
+                apellido,
+                nombre,
+                particula,
+            } => {
                 let ap = con_particula(particula, apellido);
-                if nombre.is_empty() { format!("{ap},") } else { format!("{ap}, {nombre}") }
+                if nombre.is_empty() {
+                    format!("{ap},")
+                } else {
+                    format!("{ap}, {nombre}")
+                }
             }
         }
     }
@@ -52,7 +60,11 @@ impl Persona {
     pub fn apellido_completo(&self) -> String {
         match self {
             Persona::Institucional(n) => n.clone(),
-            Persona::Individual { apellido, particula, .. } => con_particula(particula, apellido),
+            Persona::Individual {
+                apellido,
+                particula,
+                ..
+            } => con_particula(particula, apellido),
         }
     }
 
@@ -60,9 +72,17 @@ impl Persona {
     pub fn directo(&self) -> String {
         match self {
             Persona::Institucional(n) => n.clone(),
-            Persona::Individual { apellido, nombre, particula } => {
+            Persona::Individual {
+                apellido,
+                nombre,
+                particula,
+            } => {
                 let ap = con_particula(particula, apellido);
-                if nombre.is_empty() { ap } else { format!("{nombre} {ap}") }
+                if nombre.is_empty() {
+                    ap
+                } else {
+                    format!("{nombre} {ap}")
+                }
             }
         }
     }
@@ -80,7 +100,9 @@ impl Persona {
                 salida.push(' ');
             }
             for (j, parte) in palabra.split('-').enumerate() {
-                let Some(c) = parte.chars().next() else { continue };
+                let Some(c) = parte.chars().next() else {
+                    continue;
+                };
                 if j > 0 {
                     salida.push('-');
                 }
@@ -95,7 +117,11 @@ impl Persona {
 }
 
 fn con_particula(particula: &str, apellido: &str) -> String {
-    if particula.is_empty() { apellido.to_owned() } else { format!("{particula} {apellido}") }
+    if particula.is_empty() {
+        apellido.to_owned()
+    } else {
+        format!("{particula} {apellido}")
+    }
 }
 
 /// Separa las palabras iniciales en minúscula («de la», «van der») del resto del apellido.
@@ -109,7 +135,11 @@ fn separar_particula(apellido: &str) -> (&str, &str) {
             break;
         }
     }
-    if fin == 0 { ("", apellido) } else { (apellido[..fin - 1].trim_end(), &apellido[fin..]) }
+    if fin == 0 {
+        ("", apellido)
+    } else {
+        (apellido[..fin - 1].trim_end(), &apellido[fin..])
+    }
 }
 
 #[cfg(test)]
@@ -128,7 +158,9 @@ mod tests {
         );
         assert_eq!(
             Persona::leer("Organización Mundial de la Salud"),
-            Some(Persona::Institucional("Organización Mundial de la Salud".into()))
+            Some(Persona::Institucional(
+                "Organización Mundial de la Salud".into()
+            ))
         );
         assert_eq!(
             Persona::leer("{Pérez, Gómez y Asociados}"),
@@ -149,6 +181,9 @@ mod tests {
         let q = Persona::leer("Sartre, Jean-Paul").unwrap();
         assert_eq!(q.iniciales(true), "J.-P.");
         assert_eq!(q.iniciales(false), "J-P");
-        assert_eq!(Persona::leer("Lida, Clara E.").unwrap().iniciales(true), "C. E.");
+        assert_eq!(
+            Persona::leer("Lida, Clara E.").unwrap().iniciales(true),
+            "C. E."
+        );
     }
 }
