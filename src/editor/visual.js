@@ -439,6 +439,10 @@
     galeria: { titulo: 'Clic para editar el fuente de la galería' },
     gallery: { titulo: 'Clic para editar el fuente de la galería' },
     indice: { titulo: 'Clic para editar el fuente del índice' },
+    toc: { titulo: 'Clic para editar la tabla de contenidos' },
+    'table-of-contents': { titulo: 'Clic para editar la tabla de contenidos' },
+    'tabla-de-contenidos': { titulo: 'Clic para editar la tabla de contenidos' },
+    consulta: { titulo: 'Clic para editar el fuente de la consulta' },
   };
   function ponerFiguras(map, tipo) {
     if (!document.getElementById('orbital-grafico-style')) {
@@ -461,7 +465,9 @@
       const sel = window.getSelection();
       if (sel && sel.anchorNode && pre.contains(sel.anchorNode)) return;
       const src = code.textContent;
-      let html = map[src];
+      let html = map[tipo + '\n' + src];
+      if (html === undefined) html = map[tipo + '\n' + src.replace(/\n$/, '')];
+      if (html === undefined) html = map[src];
       if (html === undefined) html = map[src.replace(/\n$/, '')];
       if (html === undefined) return;
       const fig = document.createElement('figure');
@@ -478,7 +484,20 @@
       fig.className = 'orbital-grafico';
       fig.title = FIGURAS[tipo].titulo;
       fig.innerHTML = html;
-      fig.addEventListener('click', () => {
+      if (tipo === 'mermaid') {
+        const ampliar = document.createElement('button');
+        ampliar.type = 'button';
+        ampliar.textContent = 'Ampliar diagrama';
+        ampliar.title = 'Ampliar diagrama';
+        ampliar.setAttribute('aria-label', 'Ampliar diagrama');
+        ampliar.addEventListener('click', (event) => {
+          event.stopPropagation();
+          post('ampliar-diagrama:' + src);
+        });
+        fig.appendChild(ampliar);
+      }
+      fig.addEventListener('click', (event) => {
+        if (event.target.closest('a')) return;
         pre.removeAttribute('data-orbital-grafico-oculto');
         fig.remove();
       });
@@ -501,6 +520,10 @@
     ponerFiguras(map, 'gallery');
     // Los índices por etiqueta (036): la lista estática.
     ponerFiguras(map, 'indice');
+    ponerFiguras(map, 'toc');
+    ponerFiguras(map, 'table-of-contents');
+    ponerFiguras(map, 'tabla-de-contenidos');
+    ponerFiguras(map, 'consulta');
   }
 
   // Ids de bloque (026): cada `p`, `li`, `blockquote`, `table`, `pre` y `figure` sin `id` recibe uno
