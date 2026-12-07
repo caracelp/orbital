@@ -15,10 +15,9 @@
   ],
   "build-options": {
     "append-path": "/usr/lib/sdk/rust-stable/bin",
-    "build-args": ["--share=network"],
     "env": {
       "CARGO_HOME": "/run/build/orbital/cargo",
-      "CARGO_NET_OFFLINE": "false"
+      "CARGO_NET_OFFLINE": "true"
     }
   },
   "cleanup": ["/include", "/lib/pkgconfig", "*.a"],
@@ -27,7 +26,7 @@
       "name": "orbital",
       "buildsystem": "simple",
       "build-commands": [
-        "cargo build --release --locked --bin orbital",
+        "cargo build --release --frozen --bin orbital",
         "install -Dm755 target/release/orbital /app/bin/orbital",
         "install -Dm644 data/io.github.caracelp.Orbital.desktop /app/share/applications/io.github.caracelp.Orbital.desktop",
         "install -Dm644 data/io.github.caracelp.Orbital.metainfo.xml /app/share/metainfo/io.github.caracelp.Orbital.metainfo.xml",
@@ -38,8 +37,9 @@
         {
           "type": "dir",
           "path": "../..",
-          "skip": ["target", ".git", "build-aux/flatpak/.flatpak-builder", "build-aux/flatpak/build"]
-        }
+          "skip": ["target", ".git", "desarrollo", "specs", ".specify", ".claude", "AGENTS.md", "CLAUDE.local.md", "build-aux/flatpak/.flatpak-builder", "build-aux/flatpak/build"]
+        },
+        "cargo-sources.json"
       ]
     }
   ]

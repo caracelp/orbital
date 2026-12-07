@@ -280,6 +280,19 @@ impl Visual {
                         e.grab_focus();
                     }
                 }
+            } else if let Some(source) = msg.strip_prefix("ampliar-diagrama:") {
+                if let Some(i) = weak.upgrade()
+                    && let Some(web) = i.web.borrow().as_ref()
+                {
+                    // El ampliado usa el tema GTK: el fondo del HTML puede venir de
+                    // estilos de la nota que no existen en la ventana ampliada.
+                    let style = crate::diagramas::Estilo::de(&i.root);
+                    crate::diagrama_ampliado::abrir(
+                        web.upcast_ref(),
+                        std::sync::Arc::from(source),
+                        style,
+                    );
+                }
             } else if let Some(i) = weak.upgrade()
                 && let Some(f) = i.on_input.borrow().as_ref()
             {

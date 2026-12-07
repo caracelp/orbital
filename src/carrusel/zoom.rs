@@ -6,7 +6,7 @@
 //! pasa de foto. El diagrama ampliado (059) usa la misma imagen, con otra fuente de resolución
 //! (el diagrama se vuelve a dibujar más grande): [`Zoom::con_fuente`].
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -20,6 +20,7 @@ pub struct Zoom {
     sw: gtk::ScrolledWindow,
     pic: gtk::Picture,
     nivel: Cell<f64>,
+    pub(super) animacion: RefCell<Option<super::animacion::Animacion>>,
     /// El puntero, en coordenadas de la vista (para acercar a su alrededor).
     puntero: Cell<Option<(f64, f64)>>,
     pedir: Pedir,
@@ -37,10 +38,18 @@ pub type Pedir = Rc<dyn Fn(i32, Box<dyn FnOnce(Option<gdk::Texture>)>)>;
 impl Zoom {
     /// La imagen de un archivo (todavía sin textura) y su control.
     pub fn nueva(abs: PathBuf, alt: &str, deslizar: Deslizar) -> Rc<Self> {
+        let gif = abs
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("gif"));
+        let ruta = abs.clone();
         let pedir: Pedir = Rc::new(move |lado, listo| {
             crate::imagenes::pedir(&abs, lado, lado, listo);
         });
-        Self::con_fuente(pedir, alt, deslizar)
+        let z = Self::con_fuente(pedir, alt, deslizar);
+        if gif {
+            *z.animacion.borrow_mut() = Some(super::animacion::Animacion::nueva(ruta, &z.pic));
+        }
+        z
     }
 
     /// Como [`Zoom::nueva`], con la imagen de más resolución pedida a `pedir`.
@@ -67,6 +76,7 @@ impl Zoom {
             sw,
             pic,
             nivel: Cell::new(1.0),
+            animacion: RefCell::new(None),
             puntero: Cell::new(None),
             pedir,
             pedida: Cell::new(0),
@@ -238,6 +248,9 @@ impl Zoom {
 
     /// Con la foto ampliada, la pide con más píxeles (si la de la pantalla queda chica).
     fn pedir_resolucion(self: &Rc<Self>, lado: f64) {
+        if self.animacion.borrow().is_some() {
+            return;
+        }
         let e = self.sw.scale_factor().max(1);
         let lado = ((lado * f64::from(e)) as i32).min(crate::imagenes::LADO_MAXIMO);
         let actual = self

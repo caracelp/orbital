@@ -575,12 +575,25 @@ impl Editor {
             }
         }));
         let key_ctrl = gtk::EventControllerKey::new();
+        key_ctrl.set_name(Some("orbital-editor-shortcuts"));
         key_ctrl.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&this.0);
         key_ctrl.connect_key_pressed(move |_, keyval, _keycode, state| {
             let Some(i) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
+            // El globito no toma foco: ampliar el Mermaid bajo el cursor con Ctrl+Intro.
+            if state
+                & (gtk::gdk::ModifierType::CONTROL_MASK
+                    | gtk::gdk::ModifierType::SHIFT_MASK
+                    | gtk::gdk::ModifierType::ALT_MASK
+                    | gtk::gdk::ModifierType::SUPER_MASK)
+                == gtk::gdk::ModifierType::CONTROL_MASK
+                && matches!(keyval, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter)
+                && Editor(i.clone()).ampliar_diagrama_en_cursor()
+            {
+                return glib::Propagation::Stop;
+            }
             // Pegado inteligente de URL/wikilink sobre selección con Ctrl+V (072).
             let mods = state
                 & (gtk::gdk::ModifierType::CONTROL_MASK
@@ -987,6 +1000,9 @@ impl Editor {
         index: Option<Arc<std::sync::RwLock<orbital_vault::SearchIndex>>>,
     ) {
         *self.0.search_index.borrow_mut() = index;
+        if self.0.mode.get() == View::Visual {
+            self.visual_carruseles();
+        }
     }
 
     /// La nota en pantalla tiene bloques generados (005).

@@ -687,6 +687,19 @@ fn webkit_diagramas() {
             .await,
             "Diagrama Mermaid: de flujo"
         );
+        assert_eq!(eval(&web, &format!("{figuras}[0].querySelector('button').textContent")).await, "Ampliar diagrama");
+        eval(&web, &format!("{figuras}[0].querySelector('button').click()")).await;
+        let ampliadas = || gtk::Window::list_toplevels().into_iter()
+            .filter_map(|w| w.downcast::<gtk::Window>().ok())
+            .filter(|w| w.has_css_class("orbital-diagrama-ventana") && w.is_visible())
+            .collect::<Vec<_>>();
+        for _ in 0..60 {
+            if !ampliadas().is_empty() { break; }
+            glib::timeout_future(Duration::from_millis(50)).await;
+        }
+        assert_eq!(ampliadas().len(), 1, "amplía Mermaid desde HTML");
+        ampliadas()[0].close();
+        assert_eq!(eval(&web, &format!("{figuras}.length")).await, "2", "ampliar conserva la figura y su fuente");
         let error = eval(&web, &format!("{figuras}[1].textContent")).await;
         assert!(error.contains("Error en el diagrama (renglón 2)"), "{error}");
         assert_eq!(

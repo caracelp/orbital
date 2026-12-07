@@ -117,6 +117,7 @@ struct Inner {
     desplazar: Cell<Option<f64>>,
     /// El último pedido de lista de la ventana (los anteriores que lleguen tarde no cuentan).
     generacion: Cell<u64>,
+    archivos_sucios: Cell<bool>,
 }
 
 /// El panel: se crea la primera vez que se elige el modo Galería.
@@ -298,6 +299,7 @@ impl GaleriaLateral {
             menu: Cell::new(None),
             ignorar_cambios: Cell::new(false),
             generacion: Cell::new(0),
+            archivos_sucios: Cell::new(false),
             desplazar: Cell::new(None),
         }));
         this.conectar();
@@ -349,13 +351,21 @@ impl GaleriaLateral {
         self.limpiar_piezas();
     }
 
+    /// Fuerza reconstruir las miniaturas aunque las rutas de los medios sigan iguales.
+    pub fn invalidar_archivos(&self) {
+        self.0.archivos_sucios.set(true);
+        self.0.visor.replace(None);
+        self.nuevo_pedido();
+    }
+
     /// Los medios de la nota `ruta`. Si es la misma nota con la misma lista, no hace nada (la
     /// edición vuelve a llamar con cada pausa); si es otra, recupera su búsqueda, su filtro y
     /// sus pliegues.
     pub fn set_medios(&self, ruta: &str, m: Rc<MediosNota>) {
         let i = &self.0;
         let misma = i.ruta.borrow().as_deref() == Some(ruta);
-        if misma && *i.medios.borrow().as_ref() == *m {
+        let archivos_sucios = i.archivos_sucios.replace(false);
+        if misma && !archivos_sucios && *i.medios.borrow().as_ref() == *m {
             return;
         }
         if !misma {

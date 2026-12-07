@@ -1176,13 +1176,19 @@ pub fn html_passthrough_con(texto: &str, medios: &Medios) -> String {
                 orbital_graficos::html::reemplazar_bloques(&out, lang, |f| galeria_html(f, medios));
         }
     }
-    // Los índices por etiqueta (036), estáticos.
-    if let Some(f) = medios.generado
-        && out.contains("language-indice")
-    {
-        out = orbital_graficos::html::reemplazar_bloques(&out, "indice", |cuerpo| {
-            f("indice", cuerpo).unwrap_or_default()
-        });
+    // El contenido generado queda estático al exportar HTML.
+    if let Some(f) = medios.generado {
+        for lang in [
+            "indice",
+            "toc",
+            "table-of-contents",
+            "tabla-de-contenidos",
+            "consulta",
+        ] {
+            out = orbital_graficos::html::reemplazar_bloques(&out, lang, |cuerpo| {
+                f(lang, cuerpo).unwrap_or_default()
+            });
+        }
     }
     out
 }

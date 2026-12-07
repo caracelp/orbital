@@ -403,8 +403,33 @@ fn globito_de_diagrama_en_codigo() {
         assert!(esperar(|| con_imagen(&editor)).await, "globito con el diagrama");
         glib::timeout_future(Duration::from_millis(200)).await;
         crate::editor::graficos_tests::capturar_con_globito(&window, &editor, "058-globito");
+        // Ampliar desde el globito conserva el fuente y el foco queda fuera del globito.
+        let pic = {
+            let preview = editor.0.vista_previa.borrow();
+            diagramas(preview.as_ref().unwrap().grafico.upcast_ref()).remove(0)
+        };
+        assert!(!pic.is_focusable());
+        pic.activate_action("diagrama.ampliar", None).unwrap();
+        assert!(esperar(|| ventanas("orbital-diagrama-ventana").len() == 1).await);
+        ventanas("orbital-diagrama-ventana")[0].close();
+        assert!(esperar(|| ventanas("orbital-diagrama-ventana").is_empty()).await);
+        use gtk::glib::translate::IntoGlib;
+        let key = editor.0.view.observe_controllers().into_iter()
+            .filter_map(|c| c.ok()?.downcast::<gtk::EventControllerKey>().ok())
+            .find(|c| c.name().as_deref() == Some("orbital-editor-shortcuts"))
+            .expect("las teclas de Código");
+        let control_enter = || key.emit_by_name::<bool>("key-pressed", &[
+            &gtk::gdk::Key::Return.into_glib(), &0u32, &gtk::gdk::ModifierType::CONTROL_MASK,
+        ]);
+        assert!(control_enter(), "Ctrl+Intro sobre Mermaid");
+        ventanas("orbital-diagrama-ventana")[0].close();
+        assert!(esperar(|| ventanas("orbital-diagrama-ventana").is_empty()).await);
+        editor.0.view.grab_focus();
+        poner("Después.");
+        assert!(!control_enter(), "fuera del diagrama no consume la tecla");
         // En el que tiene un error, el motivo.
         poner("A -->>");
+        assert!(!control_enter(), "no amplía errores");
         editor.actualizar_vista_previa();
         let error = |e: &Editor| {
             e.0.vista_previa

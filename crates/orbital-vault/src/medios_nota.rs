@@ -430,6 +430,177 @@ pub fn extraer(fuente: &str) -> MediosNota {
     m
 }
 
+/// Extrae imágenes, videos y bloques de medios de una nota HTML sin leer el disco.
+/// Usa el escáner de etiquetas: los comentarios y el contenido de scripts no cuentan.
+pub fn extraer_html(fuente: &str) -> MediosNota {
+    use crate::html_edit::{body_range, tags};
+    use crate::html_text::{decode_entities, html_text};
+    static ATTR: std::sync::LazyLock<regex_lite::Regex> = std::sync::LazyLock::new(|| {
+        regex_lite::Regex::new(r#"(?i)([a-z][a-z0-9_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#)
+            .unwrap()
+    });
+    let cuerpo = body_range(fuente).unwrap_or(0..fuente.len());
+    let saltos: Vec<usize> = fuente.match_indices('\n').map(|(n, _)| n).collect();
+    let linea_en = |byte: usize| saltos.partition_point(|n| *n < byte);
+    let mut m = MediosNota::default();
+    let mut actual = None;
+    let mut bloque: Option<(usize, usize, Origen)> = None;
+    let mut pre = None;
+    let mut codigo = false;
+    let mut video = None;
+    let mut heading = None;
+    for t in tags(fuente, cuerpo.start).take_while(|t| t.range.start < cuerpo.end) {
+        let attr = |nombre: &str| {
+            ATTR.captures_iter(&fuente[t.range.clone()]).find_map(|c| {
+                c.get(1)
+                    .filter(|a| a.as_str().eq_ignore_ascii_case(nombre))?;
+                Some(decode_entities(
+                    c.get(2).or_else(|| c.get(3)).or_else(|| c.get(4))?.as_str(),
+                ))
+            })
+        };
+        let linea = linea_en(t.range.start);
+        if t.name == "pre" {
+            pre = Some(t.range.start);
+        }
+        if t.name == "code" {
+            codigo = true;
+            let clase = attr("class").unwrap_or_default();
+            let origen = clase.split_whitespace().find_map(|c| {
+                let l = c.strip_prefix("language-")?;
+                if carrusel::es_lenguaje(l) {
+                    Some(Origen::Carrusel)
+                } else if galeria::es_lenguaje(l) {
+                    Some(Origen::Galeria)
+                } else {
+                    None
+                }
+            });
+            if let Some(origen) = origen {
+                bloque = Some((pre.unwrap_or(t.range.start), t.range.end, origen));
+            }
+        }
+        if t.name == "/code" {
+            codigo = false;
+            if let Some((inicio, contenido, origen)) = bloque.take() {
+                let padre = actual.map(|n: usize| &m.secciones[n]);
+                let nivel = padre.map_or(1, |s| s.nivel + 1);
+                let padre = padre.map_or(INICIO.to_owned(), |s| s.titulo.clone());
+                m.secciones.push(Seccion {
+                    titulo: if origen == Origen::Carrusel {
+                        "Carrusel"
+                    } else {
+                        "Galería"
+                    }
+                    .into(),
+                    nivel,
+                    linea,
+                    padre,
+                    origen,
+                });
+                let fin = fuente[inicio..]
+                    .find('\n')
+                    .map_or(t.range.end, |n| inicio + n);
+                m.bloques.push(Bloque {
+                    seccion: m.secciones.len() - 1,
+                    cuerpo: decode_entities(&fuente[contenido..t.range.start]),
+                    ubicacion: Ubicacion {
+                        linea: linea_en(inicio),
+                        lineas: 1,
+                        rango: Some((
+                            inicio - fuente[..inicio].rfind('\n').map_or(0, |n| n + 1),
+                            fin - fuente[..inicio].rfind('\n').map_or(0, |n| n + 1),
+                        )),
+                        texto: fuente[inicio..fin].into(),
+                    },
+                });
+            }
+        }
+        if codigo {
+            continue;
+        }
+        if t.name.len() == 2
+            && t.name.starts_with('h')
+            && let Ok(nivel @ 1..=6) = t.name[1..].parse::<u8>()
+        {
+            heading = Some((nivel, t.range.end, linea));
+        }
+        if let Some((nivel, inicio, linea)) = heading
+            && t.name == format!("/h{nivel}")
+        {
+            let titulo = html_text(&format!("<body>{}</body>", &fuente[inicio..t.range.start]))
+                .trim()
+                .to_owned();
+            m.secciones.push(Seccion {
+                titulo,
+                nivel,
+                linea,
+                padre: String::new(),
+                origen: Origen::Embed,
+            });
+            actual = Some(m.secciones.len() - 1);
+            heading = None;
+        }
+        if t.name == "/pre" {
+            pre = None;
+        }
+        if t.name == "/video" {
+            video = None;
+        }
+        if !matches!(t.name.as_str(), "img" | "video" | "source") {
+            continue;
+        }
+        if t.name == "video" {
+            video = Some(t.range.clone());
+        }
+        if t.name == "source" && video.is_none() {
+            continue;
+        }
+        let Some(src) = attr("src") else { continue };
+        let (escrito, fragmento) = src
+            .split_once('#')
+            .map_or((src.as_str(), None), |(p, f)| (p, Some(f.to_owned())));
+        if !matches!(Clase::de(escrito), Clase::Imagen | Clase::Video)
+            || escrito.contains("://")
+            || escrito.starts_with("data:")
+        {
+            continue;
+        }
+        let seccion = *actual.get_or_insert_with(|| {
+            m.secciones.push(Seccion {
+                titulo: INICIO.into(),
+                nivel: 0,
+                linea: 0,
+                padre: String::new(),
+                origen: Origen::Embed,
+            });
+            m.secciones.len() - 1
+        });
+        let inicio_linea = fuente[..t.range.start].rfind('\n').map_or(0, |n| n + 1);
+        // Una etiqueta partida entre renglones se ubica por su primer renglón.
+        let fin = fuente[t.range.clone()]
+            .find('\n')
+            .map_or(t.range.end, |n| t.range.start + n);
+        m.medios.push(Medio {
+            escrito: escrito.into(),
+            fragmento,
+            leyenda: attr("alt").or_else(|| attr("title")),
+            clase: Clase::de(escrito),
+            seccion,
+            ubicacion: Ubicacion {
+                linea,
+                lineas: 1,
+                rango: Some((t.range.start - inicio_linea, fin - inicio_linea)),
+                texto: fuente[t.range.start..fin].into(),
+            },
+            path: None,
+            abs: None,
+        });
+    }
+    podar(&mut m, true);
+    m
+}
+
 /// Bytes de un embed dentro de su renglón (`None`: el renglón entero, en un bloque).
 pub type Tramo = Option<(usize, usize)>;
 
@@ -570,6 +741,32 @@ impl Vault {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn html_agrupa_imagenes_videos_y_bloques() {
+        let fuente = "<html><head><script>bad='<img src=evil.png>'</script></head><body>\n<h2>Fotos &amp; <em>videos</em></h2>\n<img src='foto.png' alt='Una &amp; otra'><video><source src=clip.webm></video>\n<audio><source src=audio.mp3></audio><!-- <img src=oculta.png> -->\n<pre><code>&lt;img src=oculta.png&gt;</code></pre>\n<pre><code class='language-carrusel'>![[otra.png]]</code></pre>\n</body></html>";
+        let m = extraer_html(fuente);
+        assert_eq!(m.medios.len(), 2);
+        assert_eq!(m.secciones[0].titulo, "Fotos & videos");
+        assert_eq!(m.medios[0].leyenda.as_deref(), Some("Una & otra"));
+        assert_eq!(m.medios[1].clase, Clase::Video);
+        assert_eq!(m.bloques.len(), 1);
+        assert_eq!(m.secciones[m.bloques[0].seccion].padre, "Fotos & videos");
+        assert_eq!(ubicar(fuente, &m.medios[0].ubicacion).unwrap().0, 2);
+    }
+
+    #[test]
+    fn html_ubica_etiquetas_y_bloques_partidos_despues_de_moverlos() {
+        let fuente = "<body>\n<img\n src='foto.png'>\n<pre><code class='language-galeria'>\ncarpeta: fotos\n</code></pre>\n</body>";
+        let m = extraer_html(fuente);
+        assert_eq!(m.medios.len(), 1);
+        assert_eq!(m.bloques.len(), 1);
+        let movido = format!("\n\n{fuente}");
+        let (linea, rango) = ubicar(&movido, &m.medios[0].ubicacion).unwrap();
+        assert_eq!(linea, 3);
+        assert_eq!(rango, Some((0, 4)));
+        assert_eq!(ubicar(&movido, &m.bloques[0].ubicacion).unwrap().0, 5);
+    }
 
     #[test]
     fn agrupa_por_encabezado() {

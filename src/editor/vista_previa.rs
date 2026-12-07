@@ -377,6 +377,21 @@ impl Editor {
         v.popover.popup();
     }
 
+    /// La vía de teclado del globito: solo consume Ctrl+Intro sobre un Mermaid válido.
+    pub(super) fn ampliar_diagrama_en_cursor(&self) -> bool {
+        let i = &self.0;
+        if !matches!(i.mode.get(), View::Codigo | View::Dividida) {
+            return false;
+        }
+        let Some(g) = self.cerca_en_offset(i.buffer.cursor_position(), "mermaid") else {
+            return false;
+        };
+        let mut estilo = crate::diagramas::Estilo::de(&i.view);
+        estilo.tema = crate::diagramas::Tema::Oscuro;
+        crate::diagrama_ampliado::abrir(i.view.upcast_ref(), std::sync::Arc::from(g.fuente), estilo)
+            .is_some()
+    }
+
     /// El diagrama Mermaid bajo el cursor (058), achicado para el globito; con error, el motivo.
     /// El SVG sale de la caché (o se arma: décimas de milisegundo) y la imagen se dibuja en el
     /// pool de `gio`.
@@ -411,6 +426,12 @@ impl Editor {
                     crate::diagramas::Clave::new(&g.fuente, estilo),
                     &d.nombre(),
                 );
+                crate::diagrama_ampliado::interactivo(&pic, &g.fuente, estilo);
+                // El globito acompaña al cursor sin entrar en el recorrido de Tab.
+                pic.set_focusable(false);
+                pic.set_tooltip_text(Some(
+                    "Clic para ampliar; Ctrl+Intro desde el fuente; menú contextual para copiar",
+                ));
                 let k = (DIAGRAMA_ANCHO as f32 / d.ancho)
                     .min(DIAGRAMA_ALTO as f32 / d.alto)
                     .min(1.0);
@@ -429,10 +450,10 @@ impl Editor {
             }
         }
         v.actual_grafico.replace(Some(g.fuente));
-        v.popover
-            .update_property(&[gtk::accessible::Property::Label(
-                "Vista previa del diagrama",
-            )]);
+        v.popover.update_property(&[
+            gtk::accessible::Property::Label("Vista previa del diagrama"),
+            gtk::accessible::Property::Description("Ctrl+Intro amplía el diagrama desde el fuente"),
+        ]);
         v.popover.popup();
     }
 

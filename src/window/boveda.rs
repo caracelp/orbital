@@ -458,6 +458,20 @@ impl Window {
     /// se puedan perder.
     pub(super) fn on_disk_changes(&self, paths: Vec<PathBuf>) {
         self.drive_cambios(&paths);
+        let medios_cambiaron = paths.iter().any(|p| {
+            matches!(
+                orbital_vault::carrusel::Clase::de(&p.to_string_lossy()),
+                orbital_vault::carrusel::Clase::Imagen | orbital_vault::carrusel::Clase::Video
+            )
+        });
+        if medios_cambiaron {
+            for path in &paths {
+                crate::imagenes::invalidar(path);
+            }
+            if let Some(g) = self.0.panel.galeria() {
+                g.invalidar_archivos();
+            }
+        }
         if self.0.tag_operation.get() {
             self.0.tag_disk_changes.borrow_mut().extend(paths);
             return;
@@ -655,6 +669,9 @@ impl Window {
                 }
             }
             if changes.is_empty() {
+                if medios_cambiaron {
+                    this.refresh_galeria_lateral();
+                }
                 return;
             }
             let removed = current.as_ref().is_some_and(|c| {
@@ -668,6 +685,7 @@ impl Window {
             } else {
                 this.reload(current).await;
             }
+            this.refresh_galeria_lateral();
         });
     }
 

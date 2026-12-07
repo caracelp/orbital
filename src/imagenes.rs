@@ -26,7 +26,7 @@ pub enum Ajuste {
     Cubrir,
 }
 
-type Clave = (PathBuf, i32, i32, Ajuste);
+type Clave = (PathBuf, i32, i32, Ajuste, u64);
 /// Quien espera una imagen.
 type Listo = Box<dyn FnOnce(Option<gdk::Texture>)>;
 
@@ -38,6 +38,7 @@ struct Cache {
 
 thread_local! {
     static CACHE: RefCell<Cache> = RefCell::default();
+    static SIGUIENTE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// Pedidos en curso: no se decodifica dos veces lo mismo a la vez.
     static EN_CURSO: RefCell<Vec<(Clave, Vec<Listo>)>> =
         RefCell::default();
@@ -314,9 +315,17 @@ pub fn pedir_con(
         return;
     }
     let (ancho, alto) = acotar(ancho, alto);
-    let clave: Clave = (path.to_path_buf(), ancho, alto, ajuste);
+    let version = SIGUIENTE.with(|v| {
+        let n = v.get().wrapping_add(1);
+        v.set(n);
+        n
+    });
+    let clave: Clave = (path.to_path_buf(), ancho, alto, ajuste, version);
     let ya = EN_CURSO.with_borrow_mut(|e| {
-        if let Some((_, esperan)) = e.iter_mut().find(|(k, _)| *k == clave) {
+        if let Some((_, esperan)) = e
+            .iter_mut()
+            .find(|(k, _)| k.0 == clave.0 && k.1 == clave.1 && k.2 == clave.2 && k.3 == clave.3)
+        {
             esperan.push(Box::new(listo));
             true
         } else {
@@ -334,6 +343,8 @@ pub fn pedir_con(
             .ok()
             .flatten()
             .map(textura);
+        let vigente = EN_CURSO.with_borrow(|e| e.iter().any(|(k, _)| *k == clave));
+        let r = if vigente { r } else { None };
         if let Some(t) = &r {
             guardar(clave.clone(), t);
         }
@@ -346,6 +357,15 @@ pub fn pedir_con(
         for f in esperan {
             f(r.clone());
         }
+    });
+}
+
+/// Invalida una imagen modificada en disco, incluidos los pedidos anteriores en vuelo.
+pub fn invalidar(path: &Path) {
+    EN_CURSO.with_borrow_mut(|e| e.retain(|(k, _)| k.0 != path));
+    CACHE.with_borrow_mut(|c| {
+        c.orden.retain(|(k, _, _)| k.0 != path);
+        c.bytes = c.orden.iter().map(|(_, _, bytes)| bytes).sum();
     });
 }
 

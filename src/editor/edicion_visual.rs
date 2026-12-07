@@ -65,6 +65,11 @@ impl Editor {
             || new.contains("language-media-slider")
             || new.contains("language-galeria")
             || new.contains("language-gallery")
+            || new.contains("language-indice")
+            || new.contains("language-toc")
+            || new.contains("language-table-of-contents")
+            || new.contains("language-tabla-de-contenidos")
+            || new.contains("language-consulta")
         {
             self.visual_carruseles();
         }
@@ -123,6 +128,10 @@ impl Editor {
             "galería",
             "gallery",
             "indice",
+            "toc",
+            "table-of-contents",
+            "tabla-de-contenidos",
+            "consulta",
         ]
         .iter()
         .any(|l| text.contains(&format!("language-{l}")))
@@ -170,15 +179,24 @@ impl Editor {
                 let href = |p: &orbital_vault::RelPath| {
                     orbital_vault::carrusel::enlace_relativo(dir, p.as_str())
                 };
-                for b in orbital_graficos::html::bloques(body, "indice") {
-                    if let Some(html) = crate::editor::reader::generado_html(
-                        "indice",
-                        &b.fuente,
-                        "",
-                        idx.as_deref(),
-                        &href,
-                    ) {
-                        out.push((b.fuente, html));
+                for lang in [
+                    "indice",
+                    "toc",
+                    "table-of-contents",
+                    "tabla-de-contenidos",
+                    "consulta",
+                ] {
+                    for b in orbital_graficos::html::bloques(body, lang) {
+                        if let Some(html) = crate::editor::reader::generado_html(
+                            lang,
+                            &b.fuente,
+                            &text,
+                            idx.as_deref(),
+                            Some(vault.root()),
+                            &href,
+                        ) {
+                            out.push((format!("{lang}\n{}", b.fuente), html));
+                        }
                     }
                 }
                 out

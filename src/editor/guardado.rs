@@ -198,6 +198,7 @@ impl Editor {
         self.refresh_completion_candidates(&vault);
         if self.0.mode.get() == View::Visual {
             self.visual_embeds();
+            self.visual_carruseles();
         } else {
             self.render_now();
         }
