@@ -70,18 +70,10 @@ impl Window {
             g.mostrar_vacio("Abrí una nota para ver sus imágenes y videos.");
             return;
         };
-        match Format::from_name(entry.path.file_name()) {
-            Some(Format::Md) => {}
-            Some(Format::Html) => {
-                g.mostrar_vacio(
-                    "Por ahora la galería muestra los medios de las notas Markdown (.md).",
-                );
-                return;
-            }
-            None => {
-                g.mostrar_vacio("Este archivo no es una nota.");
-                return;
-            }
+        let format = Format::from_name(entry.path.file_name());
+        if format.is_none() {
+            g.mostrar_vacio("Este archivo no es una nota.");
+            return;
         }
         let Some(vault) = i.vault.borrow().clone() else {
             return;
@@ -107,7 +99,11 @@ impl Window {
         glib::spawn_future_local(async move {
             let r = ruta.clone();
             let m = gio::spawn_blocking(move || {
-                let mut m = orbital_vault::medios_nota::extraer(&texto);
+                let mut m = if format == Some(Format::Html) {
+                    orbital_vault::medios_nota::extraer_html(&texto)
+                } else {
+                    orbital_vault::medios_nota::extraer(&texto)
+                };
                 vault.resolver_medios_nota(&r, &mut m);
                 m
             })
