@@ -1268,6 +1268,7 @@ dependencies = [
  "gstreamer",
  "gtk4",
  "libadwaita",
+ "orbital-citas",
  "orbital-conexiones",
  "orbital-diagramas",
  "orbital-drive",
@@ -1281,6 +1282,15 @@ dependencies = [
  "pulldown-cmark",
  "sourceview5",
  "webkit6",
+]
+
+[[package]]
+name = "orbital-citas"
+version = "0.1.0"
+dependencies = [
+ "divan",
+ "orbital-vault",
+ "serde_json",
 ]
 
 [[package]]
