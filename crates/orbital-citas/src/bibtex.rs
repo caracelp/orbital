@@ -363,7 +363,10 @@ fn decode(s: &str) -> String {
                     out.push('\\');
                     break;
                 };
-                if "'`^\"~cv u=.Hr".contains(c) && c != ' ' {
+                if "'`^\"~cvu=.Hr".contains(c)
+                    && !(c.is_ascii_alphabetic()
+                        && it.peek().is_some_and(char::is_ascii_alphabetic))
+                {
                     while it.peek().is_some_and(|c| *c == '{' || c.is_whitespace()) {
                         it.next();
                     }
@@ -395,7 +398,7 @@ fn decode(s: &str) -> String {
                         "textbackslash" => "\\",
                         "textasciitilde" => "~",
                         "textasciicircum" => "^",
-                        _ => &cmd,
+                        _ => "",
                     });
                 } else {
                     out.push(c)
@@ -507,6 +510,12 @@ pub fn escribir(registros: &[Registro]) -> String {
                     .join(" and "),
             };
             out.push_str(&format!("  {name} = {{{text}}},\n"));
+            if n == "issued"
+                && let Valor::Fecha(d) = v
+                && let Some(year) = d.anio()
+            {
+                out.push_str(&format!("  year = {{{year:04}}},\n"));
+            }
         }
         out.push_str("}\n\n");
     }

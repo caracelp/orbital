@@ -111,3 +111,47 @@ fn errores_y_fechas_json() {
         1
     );
 }
+
+#[test]
+fn acentos_con_letra_respetan_limites_de_comando() {
+    let r = bibtex::leer(
+        r"@book{x,title={\url{https://x} \cite{a} \verb{x} \Href{y} \ref{z} | \c{c} \v{s} \u{g} \H{o} \r{a}}}",
+    );
+    assert!(r.problemas.is_empty());
+    assert_eq!(
+        r.registros[0].texto("title"),
+        Some("https://x a x y z | ç š ğ ő å")
+    );
+}
+
+#[test]
+fn comandos_desconocidos_conservan_solo_argumentos() {
+    let r = bibtex::leer(
+        r"@book{x,title={\emph{Título} \textit{x} \textbf{x} \url{x} \textsc{x} \mkbibquote{x} \emph{\textbf{anidado}} | \ss{} \o{} \ae{} \l{} \i{} \textbackslash{}}}",
+    );
+    assert!(r.problemas.is_empty());
+    assert_eq!(
+        r.registros[0].texto("title"),
+        Some("Título x x x x x anidado | ß ø æ ł ı \\")
+    );
+}
+
+#[test]
+fn exporta_anio_clasico_y_date_conserva_prioridad() {
+    for date in ["2023", "2023-03", "2023-03-05", "en prensa"] {
+        let r = bibtex::leer(&format!("@book{{x,title={{Prueba}},date={{{date}}}}}"));
+        let written = bibtex::escribir(&r.registros);
+        assert!(written.contains(&format!("date = {{{date}}}")));
+        assert_eq!(written.contains("year = {2023}"), date != "en prensa");
+        let reread = bibtex::leer(&written);
+        assert!(reread.problemas.is_empty());
+        assert_eq!(reread.registros, r.registros);
+    }
+    let r = bibtex::leer("@book{x,year=1900,date={2023-03-05}}");
+    assert_eq!(
+        r.registros[0].campo("issued"),
+        Some(&Valor::Fecha(
+            orbital_citas::fecha::Fecha::leer("2023-03-05").unwrap()
+        ))
+    );
+}
