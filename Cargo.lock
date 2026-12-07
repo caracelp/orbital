@@ -1268,6 +1268,7 @@ dependencies = [
  "gstreamer",
  "gtk4",
  "libadwaita",
+ "orbital-conexiones",
  "orbital-diagramas",
  "orbital-drive",
  "orbital-falacias",
@@ -1280,6 +1281,18 @@ dependencies = [
  "pulldown-cmark",
  "sourceview5",
  "webkit6",
+]
+
+[[package]]
+name = "orbital-conexiones"
+version = "0.1.0"
+dependencies = [
+ "divan",
+ "gio",
+ "orbital-vault",
+ "sha2",
+ "soup3",
+ "xxhash-rust",
 ]
 
 [[package]]

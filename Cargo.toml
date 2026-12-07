@@ -1,7 +1,7 @@
 [workspace]
-members = ["crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia", "crates/orbital-poesia", "crates/orbital-falacias", "crates/orbital-flashcards"]
+members = ["crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia", "crates/orbital-poesia", "crates/orbital-falacias", "crates/orbital-flashcards", "crates/orbital-conexiones"]
 # `cargo test`, `cargo clippy` y `cargo build` sin `-p` cubren la app y el núcleo.
-default-members = [".", "crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia", "crates/orbital-poesia", "crates/orbital-falacias", "crates/orbital-flashcards"]
+default-members = [".", "crates/orbital-vault", "crates/orbital-formulas", "crates/orbital-graficos", "crates/orbital-diagramas", "crates/orbital-drive", "crates/orbital-ortografia", "crates/orbital-poesia", "crates/orbital-falacias", "crates/orbital-flashcards", "crates/orbital-conexiones"]
 resolver = "3"
 
 [package]
@@ -14,6 +14,7 @@ license = "GPL-3.0-or-later"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 adw = { version = "0.9.2", package = "libadwaita", features = ["v1_8"] }
 gtk = { version = "0.11.5", package = "gtk4", features = ["v4_14"] }
+orbital-conexiones = { version = "0.1.0", path = "crates/orbital-conexiones", features = ["descarga"] }
 orbital-diagramas = { version = "0.1.0", path = "crates/orbital-diagramas" }
 # 061: sincronización con Google Drive (solo se usa si la bóveda está conectada).
 orbital-drive = { version = "0.1.0", path = "crates/orbital-drive" }

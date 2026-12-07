@@ -205,3 +205,23 @@ fn walk(root: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
     out.sort();
     out
 }
+
+/// 080: `SearchIndex::docs` y `doc` exponen el texto plegado y los encabezados de cada nota.
+#[test]
+fn docs_expone_cada_nota_indexada() {
+    let root = boveda(
+        "docs",
+        &[
+            ("wiki/uno.md", "# Título\nTexto Ñandú.\n"),
+            ("wiki/dos.md", "Otra nota.\n"),
+        ],
+    );
+    let vault = orbital_vault::open(&root).unwrap();
+    let index = SearchIndex::build(&vault);
+    assert_eq!(index.docs().count(), index.len());
+    let uno = index.doc(&RelPath::new("wiki/uno.md").unwrap()).unwrap();
+    assert!(uno.folded.contains("texto nandu"));
+    assert_eq!(uno.headings, vec![(1, 1)]);
+    assert!(index.doc(&RelPath::new("wiki/no.md").unwrap()).is_none());
+    let _ = fs::remove_dir_all(&root);
+}

@@ -128,6 +128,16 @@ impl SearchIndex {
         self.docs.contains_key(path)
     }
 
+    /// Los documentos indexados, sin orden (080: Conexiones arma su índice desde acá).
+    pub fn docs(&self) -> impl Iterator<Item = (&RelPath, &Doc)> {
+        self.docs.iter()
+    }
+
+    /// El documento de una nota, si está indexada.
+    pub fn doc(&self, path: &RelPath) -> Option<&Doc> {
+        self.docs.get(path)
+    }
+
     /// Claves de frontmatter y valores más frecuentes de toda la bóveda, para autocompletado YAML (069).
     pub fn claves_frontmatter(&self) -> HashMap<String, Vec<String>> {
         type ValoresFrec = HashMap<String, (String, usize)>;
