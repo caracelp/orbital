@@ -209,3 +209,50 @@ fn parecidas_por_seccion_sigue_al_cursor() {
         let _ = std::fs::remove_dir_all(&root);
     });
 }
+
+/// US4: insertar un enlace y agregar una conexión con tipo; Ctrl+Z los deshace.
+#[test]
+#[ignore = "requiere GTK"]
+fn parecidas_enlaza_y_conecta_con_deshacer() {
+    let app = app("Conecta");
+    glib::MainContext::default().block_on(async {
+        let root = boveda("conecta");
+        let window = ventana(&app, &root).await;
+        abrir(&window, "calculo/Derivadas.md").await;
+        gio::prelude::ActionGroupExt::activate_action(&window.0.window, "panel-parecidas", None);
+        let p = window.0.panel.parecidas().expect("panel creado");
+        assert!(esperar(|| !p.rutas().is_empty()).await);
+        let s = p.sugerencias()[0].clone();
+        let buf = window.0.code_editor.buffer().clone();
+        let texto = || buf.text(&buf.start_iter(), &buf.end_iter(), true).to_string();
+        let original = texto();
+        let nombre = s.ruta.file_name().trim_end_matches(".md").to_owned();
+
+        // Insertar enlace al final.
+        buf.place_cursor(&buf.end_iter());
+        window.insertar_enlace_parecida(&s);
+        assert!(texto().ends_with(&format!("[[{nombre}]]")), "{}", texto());
+        assert_eq!(
+            p.sugerencias()[0].estado,
+            orbital_conexiones::Estado::Enlazada
+        );
+        buf.undo();
+        assert_eq!(texto(), original);
+
+        // Agregar conexión: crea la parte al pie, la lee la 049 y se deshace de una vez.
+        window.escribir_conexion(s.ruta.as_str(), &nombre, "amplía", Some("la regla de la cadena"));
+        let con = texto();
+        let rel = orbital_vault::relaciones::relaciones(&con);
+        assert_eq!(rel.len(), 1, "{con}");
+        assert_eq!(rel[0].info.tipo, "amplía");
+        assert_eq!(rel[0].info.motivo.as_deref(), Some("la regla de la cadena"));
+        assert!(con.contains(&format!("- amplía:: [[{nombre}]] — la regla de la cadena")));
+        assert_eq!(
+            p.sugerencias()[0].estado,
+            orbital_conexiones::Estado::Conectada("amplía".into())
+        );
+        buf.undo();
+        assert_eq!(texto(), original);
+        let _ = std::fs::remove_dir_all(&root);
+    });
+}

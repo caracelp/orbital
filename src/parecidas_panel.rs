@@ -19,6 +19,12 @@ pub enum Vacio {
     Ninguna,
 }
 
+/// Lo que se pide desde el menú de una fila (US4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Accion {
+    InsertarEnlace,
+    AgregarConexion,
+}
 
 /// Grado de parecido en palabras (para la fila y el lector de pantalla).
 pub fn grado(puntaje: f32) -> &'static str {
@@ -43,7 +49,7 @@ fn carpeta(ruta: &str) -> &str {
     ruta.rsplit_once('/').map_or("", |(c, _)| c)
 }
 
-fn fila(s: &Sugerencia) -> gtk::ListBoxRow {
+fn fila(s: &Sugerencia, menu: Option<gtk::MenuButton>) -> gtk::ListBoxRow {
     let caja = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(3)
@@ -105,7 +111,28 @@ fn fila(s: &Sugerencia) -> gtk::ListBoxRow {
                 .build(),
         );
     }
-    let row = gtk::ListBoxRow::builder().child(&caja).build();
+    caja.set_hexpand(true);
+    let fila = gtk::Box::builder().build();
+    fila.append(&caja);
+    let row = gtk::ListBoxRow::builder().child(&fila).build();
+    if let Some(m) = menu {
+        m.set_valign(gtk::Align::Start);
+        m.set_margin_top(6);
+        m.set_margin_end(4);
+        fila.append(&m);
+        // Menú o Shift+F10 abren el menú de la fila.
+        let teclas = gtk::EventControllerKey::new();
+        teclas.connect_key_pressed(move |_, tecla, _, mods| {
+            let menu = tecla == gtk::gdk::Key::Menu
+                || (tecla == gtk::gdk::Key::F10 && mods.contains(gtk::gdk::ModifierType::SHIFT_MASK));
+            if menu {
+                m.popup();
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        row.add_controller(teclas);
+    }
     let mut nombre = vec![titulo, grado(s.puntaje).to_owned()];
     if let Some(m) = marca(&s.estado) {
         nombre.push(m);
@@ -116,6 +143,7 @@ fn fila(s: &Sugerencia) -> gtk::ListBoxRow {
 
 type AlcanceFn = Box<dyn Fn(bool)>;
 type AbrirFn = Box<dyn Fn(&str, u32)>;
+type AccionFn = Box<dyn Fn(Accion, &Sugerencia)>;
 
 struct InnerLista {
     paginas: gtk::Stack,
@@ -123,6 +151,8 @@ struct InnerLista {
     vacio: adw::StatusPage,
     sugerencias: RefCell<Vec<Sugerencia>>,
     al_abrir: RefCell<Option<AbrirFn>>,
+    /// Con menú por fila (solo el panel).
+    al_accion: RefCell<Option<AccionFn>>,
 }
 
 /// Lista de sugerencias con su estado vacío (el panel y «Buscar por significado» la comparten).
@@ -158,6 +188,7 @@ impl ListaSugerencias {
             vacio,
             sugerencias: RefCell::new(Vec::new()),
             al_abrir: RefCell::new(None),
+            al_accion: RefCell::new(None),
         }));
         let weak = Rc::downgrade(&this.0);
         this.0.lista.connect_row_activated(move |_, row| {
@@ -185,6 +216,95 @@ impl ListaSugerencias {
         *self.0.al_abrir.borrow_mut() = Some(Box::new(f));
     }
 
+    /// Menú de cada fila: abrir, insertar enlace o agregar conexión. Conectarlo antes de mostrar.
+    pub fn connect_accion(&self, f: impl Fn(Accion, &Sugerencia) + 'static) {
+        *self.0.al_accion.borrow_mut() = Some(Box::new(f));
+    }
+
+    /// Cambia el estado de las filas de `ruta` (al conectarla o enlazarla).
+    pub fn marcar(&self, ruta: &str, estado: Estado) {
+        let v: Vec<Sugerencia> = self
+            .0
+            .sugerencias
+            .borrow()
+            .iter()
+            .map(|s| {
+                let mut s = s.clone();
+                if s.ruta.as_str() == ruta {
+                    s.estado = estado.clone();
+                }
+                s
+            })
+            .collect();
+        self.llenar(v);
+    }
+
+    fn menu(&self, indice: usize) -> gtk::MenuButton {
+        let caja = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .build();
+        let pop = gtk::Popover::builder().child(&caja).build();
+        let weak = Rc::downgrade(&self.0);
+        let item = |texto: &str, que: Option<Accion>| {
+            let b = gtk::Button::builder()
+                .label(texto)
+                .css_classes(["flat"])
+                .build();
+            if let Some(l) = b.child().and_downcast::<gtk::Label>() {
+                l.set_xalign(0.0);
+            }
+            let weak = weak.clone();
+            let pop = pop.downgrade();
+            b.connect_clicked(move |_| {
+                if let Some(p) = pop.upgrade() {
+                    p.popdown();
+                }
+                let Some(i) = weak.upgrade() else { return };
+                let Some(s) = i.sugerencias.borrow().get(indice).cloned() else {
+                    return;
+                };
+                match que {
+                    None => {
+                        if let Some(f) = i.al_abrir.borrow().as_ref() {
+                            f(s.ruta.as_str(), s.lineas.0);
+                        }
+                    }
+                    Some(a) => {
+                        if let Some(f) = i.al_accion.borrow().as_ref() {
+                            f(a, &s);
+                        }
+                    }
+                }
+            });
+            caja.append(&b);
+        };
+        item("Abrir", None);
+        item("Insertar enlace", Some(Accion::InsertarEnlace));
+        item("Agregar conexión…", Some(Accion::AgregarConexion));
+        let m = gtk::MenuButton::builder()
+            .icon_name("view-more-symbolic")
+            .tooltip_text("Más acciones")
+            .popover(&pop)
+            .css_classes(["flat", "circular"])
+            .build();
+        m.update_property(&[gtk::accessible::Property::Label("Más acciones")]);
+        m
+    }
+
+    fn llenar(&self, v: Vec<Sugerencia>) {
+        let i = &self.0;
+        while let Some(c) = i.lista.first_child() {
+            i.lista.remove(&c);
+        }
+        let con_menu = i.al_accion.borrow().is_some();
+        for (n, s) in v.iter().enumerate() {
+            i.lista
+                .append(&fila(s, con_menu.then(|| self.menu(n))));
+        }
+        *i.sugerencias.borrow_mut() = v;
+        i.paginas.set_visible_child_name("lista");
+    }
+
     /// Activa la primera fila (Enter en la búsqueda).
     pub fn activar_primera(&self) {
         if let Some(r) = self.0.lista.row_at_index(0) {
@@ -200,16 +320,7 @@ impl ListaSugerencias {
             // no se rearma la lista.
             Ok(v) if i.paginas.visible_child_name().as_deref() == Some("lista")
                 && *i.sugerencias.borrow() == v => {}
-            Ok(v) => {
-                while let Some(c) = i.lista.first_child() {
-                    i.lista.remove(&c);
-                }
-                for s in &v {
-                    i.lista.append(&fila(s));
-                }
-                *i.sugerencias.borrow_mut() = v;
-                i.paginas.set_visible_child_name("lista");
-            }
+            Ok(v) => self.llenar(v),
             Err((titulo, desc)) => {
                 while let Some(c) = i.lista.first_child() {
                     i.lista.remove(&c);
@@ -231,6 +342,12 @@ impl ListaSugerencias {
             .iter()
             .map(|s| s.ruta.as_str().to_owned())
             .collect()
+    }
+
+    /// Las sugerencias listadas (pruebas).
+    #[cfg(test)]
+    pub fn sugerencias(&self) -> Vec<Sugerencia> {
+        self.0.sugerencias.borrow().clone()
     }
 
     /// Título del estado vacío a la vista, si lo hay (pruebas).
@@ -358,6 +475,14 @@ impl PanelParecidas {
         self.0.lista.connect_abrir(f);
     }
 
+    pub fn connect_accion(&self, f: impl Fn(Accion, &Sugerencia) + 'static) {
+        self.0.lista.connect_accion(f);
+    }
+
+    pub fn marcar(&self, ruta: &str, estado: Estado) {
+        self.0.lista.marcar(ruta, estado);
+    }
+
     pub fn set_estado(&self, texto: &str) {
         self.0.estado.set_label(texto);
         self.0.estado.set_visible(!texto.is_empty());
@@ -393,6 +518,12 @@ impl PanelParecidas {
     #[cfg(test)]
     pub fn rutas(&self) -> Vec<String> {
         self.0.lista.rutas()
+    }
+
+    /// Las sugerencias listadas (pruebas).
+    #[cfg(test)]
+    pub fn sugerencias(&self) -> Vec<Sugerencia> {
+        self.0.lista.sugerencias()
     }
 
     /// Título del estado vacío a la vista, si lo hay (pruebas).

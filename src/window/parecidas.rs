@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use orbital_conexiones::{Alcance, Motor, Opciones, SinSugerencias};
 
 use super::*;
-use crate::parecidas_panel::Vacio;
+use crate::parecidas_panel::{Accion, Vacio};
 
 /// Cuántas sugerencias muestra el panel.
 const CANTIDAD: usize = 20;
@@ -150,6 +150,16 @@ impl Window {
             p.connect_abrir(move |ruta, linea| {
                 if let Some(i) = weak_ab.upgrade() {
                     Window(i).abrir_sugerencia(ruta, linea);
+                }
+            });
+
+            let weak_ac = Rc::downgrade(&w.0);
+            p.connect_accion(move |accion, s| {
+                let Some(i) = weak_ac.upgrade() else { return };
+                let w = Window(i);
+                match accion {
+                    Accion::InsertarEnlace => w.insertar_enlace_parecida(s),
+                    Accion::AgregarConexion => w.agregar_conexion_parecida(s),
                 }
             });
 
@@ -362,5 +372,149 @@ impl Window {
         });
         dialogo.present(Some(&self.0.window));
         entrada.grab_focus();
+    }
+
+    /// Cómo se escribe el enlace a `ruta`: el nombre sin extensión, o con su carpeta (dentro de
+    /// `wiki/`) si otro archivo de la bóveda se llama igual, como el autocompletado.
+    fn destino_enlace(&self, ruta: &RelPath) -> String {
+        let tallo = |r: &str| -> String {
+            let nombre = r.rsplit_once('/').map_or(r, |(_, n)| n);
+            nombre.rsplit_once('.').map_or(nombre, |(s, _)| s).to_owned()
+        };
+        let propio = tallo(ruta.as_str());
+        let clave = orbital_vault::fold(&propio);
+        let repetido = self.0.vault.borrow().as_ref().is_some_and(|v| {
+            v.entries().iter().any(|e| {
+                e.path != *ruta
+                    && orbital_vault::Format::from_name(e.path.file_name()).is_some()
+                    && orbital_vault::fold(&tallo(e.path.as_str())) == clave
+            })
+        });
+        if !repetido {
+            return propio;
+        }
+        let en_wiki = ruta.as_str().strip_prefix("wiki/").unwrap_or(ruta.as_str());
+        match en_wiki.rsplit_once('/') {
+            Some((dir, _)) => format!("{dir}/{propio}"),
+            None => propio,
+        }
+    }
+
+    /// La nota abierta en el editor de Código, si es Markdown (donde van enlaces y conexiones).
+    fn nota_markdown_abierta(&self) -> Option<RelPath> {
+        let ruta = self.0.code_editor.current_path()?;
+        if ruta.as_str().ends_with(".md") {
+            Some(ruta)
+        } else {
+            self.toast("Los enlaces y las conexiones se agregan en notas Markdown.");
+            None
+        }
+    }
+
+    /// «Insertar enlace» (US4): `[[Nota]]` en el cursor, en un solo paso de deshacer.
+    pub(super) fn insertar_enlace_parecida(&self, s: &orbital_conexiones::Sugerencia) {
+        if self.nota_markdown_abierta().is_none() {
+            return;
+        }
+        let texto = format!("[[{}]]", self.destino_enlace(&s.ruta));
+        let b = self.0.code_editor.buffer();
+        b.begin_user_action();
+        b.insert_at_cursor(&texto);
+        b.end_user_action();
+        if let Some(p) = self.0.panel.parecidas() {
+            p.marcar(s.ruta.as_str(), orbital_conexiones::Estado::Enlazada);
+        }
+    }
+
+    /// «Agregar conexión…» (US4): elegir el tipo (049) y un motivo; se escribe en la parte
+    /// Conexiones de la nota abierta, en un solo paso de deshacer.
+    fn agregar_conexion_parecida(&self, s: &orbital_conexiones::Sugerencia) {
+        if self.nota_markdown_abierta().is_none() {
+            return;
+        }
+        // Los tipos usados salen del grafo si está libre; si no, alcanza con la lista base.
+        let usados = self
+            .0
+            .graph
+            .borrow()
+            .as_ref()
+            .and_then(|g| g.try_lock().ok().map(|g| g.tipos_usados()))
+            .unwrap_or_default();
+        let tipos = crate::editor::completion::base_relation_types(&usados);
+        let modelo = gtk::StringList::new(&tipos.iter().map(String::as_str).collect::<Vec<_>>());
+        let tipo = gtk::DropDown::builder()
+            .model(&modelo)
+            .enable_search(true)
+            .expression(gtk::PropertyExpression::new(
+                gtk::StringObject::static_type(),
+                None::<&gtk::Expression>,
+                "string",
+            ))
+            .build();
+        tipo.update_property(&[gtk::accessible::Property::Label("Tipo de conexión")]);
+        let motivo = gtk::Entry::builder()
+            .placeholder_text("Motivo (opcional)")
+            .activates_default(true)
+            .build();
+        motivo.update_property(&[gtk::accessible::Property::Label("Motivo")]);
+        let caja = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .build();
+        caja.append(&tipo);
+        caja.append(&motivo);
+        let d = adw::AlertDialog::builder()
+            .heading("Agregar conexión")
+            .body(format!("Con «{}»", s.titulo))
+            .extra_child(&caja)
+            .default_response("agregar")
+            .close_response("cancelar")
+            .build();
+        d.add_response("cancelar", "Cancelar");
+        d.add_response("agregar", "Agregar");
+        d.set_response_appearance("agregar", adw::ResponseAppearance::Suggested);
+        let destino = self.destino_enlace(&s.ruta);
+        let ruta = s.ruta.as_str().to_owned();
+        let weak = Rc::downgrade(&self.0);
+        d.connect_response(None, move |_, r| {
+            if r != "agregar" {
+                return;
+            }
+            let Some(i) = weak.upgrade() else { return };
+            let elegido = tipo
+                .selected_item()
+                .and_downcast::<gtk::StringObject>()
+                .map(|o| o.string().to_string())
+                .unwrap_or_else(|| "amplía".to_owned());
+            let m = motivo.text();
+            Window(i).escribir_conexion(&ruta, &destino, &elegido, Some(m.as_str()));
+        });
+        d.present(Some(&self.0.window));
+    }
+
+    /// Agrega `- tipo:: [[destino]] — motivo` a la parte Conexiones de la nota abierta.
+    pub(super) fn escribir_conexion(
+        &self,
+        ruta: &str,
+        destino: &str,
+        tipo: &str,
+        motivo: Option<&str>,
+    ) {
+        let renglon = crate::grafo::notas_tres_partes::renglon_conexion(tipo, destino, motivo);
+        let b = self.0.code_editor.buffer();
+        let texto = b.text(&b.start_iter(), &b.end_iter(), true);
+        let (rango, nuevo) =
+            crate::grafo::notas_tres_partes::insercion_en_conexiones(&texto, None, &renglon);
+        let a = texto[..rango.start].chars().count() as i32;
+        let z = a + texto[rango.clone()].chars().count() as i32;
+        b.begin_user_action();
+        let (mut ia, mut iz) = (b.iter_at_offset(a), b.iter_at_offset(z));
+        b.delete(&mut ia, &mut iz);
+        let mut ia = b.iter_at_offset(a);
+        b.insert(&mut ia, &nuevo);
+        b.end_user_action();
+        if let Some(p) = self.0.panel.parecidas() {
+            p.marcar(ruta, orbital_conexiones::Estado::Conectada(tipo.to_owned()));
+        }
     }
 }
