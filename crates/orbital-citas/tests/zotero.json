@@ -1,0 +1,1204 @@
+[
+  {
+    "id": "fuente00",
+    "type": "book",
+    "title": "á á í ñ ü ç ß ø æ ł – — &  ",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente01",
+    "type": "book",
+    "title": "Título de prueba 1",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente02",
+    "type": "chapter",
+    "title": "Título de prueba 2",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente03",
+    "type": "chapter",
+    "title": "Título de prueba 3",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente04",
+    "type": "article-journal",
+    "title": "Título de prueba 4",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado",
+    "container-title": "Revista de Física"
+  },
+  {
+    "id": "fuente05",
+    "type": "paper-conference",
+    "title": "Título de prueba 5",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente06",
+    "type": "thesis",
+    "title": "Título de prueba 6",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente07",
+    "type": "thesis",
+    "title": "Título de prueba 7",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente08",
+    "type": "thesis",
+    "title": "Título de prueba 8",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente09",
+    "type": "report",
+    "title": "Título de prueba 9",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente10",
+    "type": "report",
+    "title": "Título de prueba 10",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente11",
+    "type": "webpage",
+    "title": "Título de prueba 11",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente12",
+    "type": "manuscript",
+    "title": "Título de prueba 12",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente13",
+    "type": "manuscript",
+    "title": "Título de prueba 13",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente14",
+    "type": "book",
+    "title": "Título de prueba 14",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente15",
+    "type": "book",
+    "title": "Título de prueba 15",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente16",
+    "type": "chapter",
+    "title": "Título de prueba 16",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente17",
+    "type": "chapter",
+    "title": "Título de prueba 17",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente18",
+    "type": "article-newspaper",
+    "title": "Título de prueba 18",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado",
+    "container-title": "Revista de Física"
+  },
+  {
+    "id": "fuente19",
+    "type": "article-magazine",
+    "title": "Título de prueba 19",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente20",
+    "type": "thesis",
+    "title": "Título de prueba 20",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente21",
+    "type": "thesis",
+    "title": "Título de prueba 21",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente22",
+    "type": "thesis",
+    "title": "Título de prueba 22",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente23",
+    "type": "report",
+    "title": "Título de prueba 23",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente24",
+    "type": "report",
+    "title": "Título de prueba 24",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente25",
+    "type": "webpage",
+    "title": "Título de prueba 25",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente26",
+    "type": "manuscript",
+    "title": "Título de prueba 26",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente27",
+    "type": "manuscript",
+    "title": "Título de prueba 27",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente28",
+    "type": "book",
+    "title": "Título de prueba 28",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  },
+  {
+    "id": "fuente29",
+    "type": "book",
+    "title": "Título de prueba 29",
+    "author": [
+      {
+        "family": "García",
+        "given": "Ana"
+      },
+      {
+        "family": "Fuente",
+        "given": "Juan",
+        "non-dropping-particle": "de la"
+      },
+      {
+        "literal": "Ministerio de Salud, Uruguay"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2023,
+          3,
+          5
+        ]
+      ]
+    },
+    "page": "45-67",
+    "DOI": "10.1234/prueba",
+    "accessed": {
+      "date-parts": [
+        [
+          2024,
+          1,
+          2
+        ]
+      ]
+    },
+    "custom": "Dato conservado"
+  }
+]
