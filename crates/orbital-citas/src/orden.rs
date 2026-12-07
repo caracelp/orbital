@@ -20,10 +20,8 @@ pub fn clave(texto: &str) -> String {
                     out.push('\u{7f}');
                 }
                 c if c.is_alphanumeric() => out.push(c),
-                c if c.is_whitespace() => {
-                    if !out.ends_with(' ') && !out.is_empty() {
-                        out.push(' ');
-                    }
+                c if c.is_whitespace() && !out.ends_with(' ') && !out.is_empty() => {
+                    out.push(' ');
                 }
                 _ => {}
             }

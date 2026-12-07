@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn repetidas_gana_la_ruta_mas_corta() {
-        let notas = vec![
+        let notas = [
             (RelPath::new("wiki/fuentes/largo/a.md").unwrap(), nota("a")),
             (RelPath::new("wiki/b.md").unwrap(), nota("a")),
             (RelPath::new("wiki/c.md").unwrap(), nota("c")),
