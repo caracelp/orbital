@@ -34,6 +34,7 @@ pub fn show(
     page.add(&toc_group(persist, on_lectura.clone()));
     page.add(&indice_group(persist, on_lectura.clone()));
     page.add(&parecidas_group(persist, &dialog, on_lectura.clone()));
+    page.add(&citas_group(persist, on_lectura.clone()));
     let group = adw::PreferencesGroup::builder()
         .title("Notas")
         .description("Se guardan en .orbital/config.yaml, dentro de la bóveda.")
@@ -983,6 +984,45 @@ fn mostrar_dialogo_diccionario_personal(
     entrada.connect_activate(move |_| agregar_fn());
 
     dlg.present(Some(parent));
+}
+
+/// Grupo «Citas» (081): el estilo de las notas sin `csl:`. Se guarda en el estado de la app y la
+/// Lectura se vuelve a dibujar con el estilo nuevo.
+fn citas_group(persist: bool, on_lectura: std::rc::Rc<dyn Fn()>) -> adw::PreferencesGroup {
+    use orbital_citas::estilos::Estilo;
+    let group = adw::PreferencesGroup::builder()
+        .title("Citas")
+        .description("Una nota puede elegir otro con la propiedad csl.")
+        .build();
+    let nombres: Vec<&str> = Estilo::TODOS.iter().map(|e| e.etiqueta()).collect();
+    let actual = crate::citas::estilo_por_defecto();
+    let estilo = adw::ComboRow::builder()
+        .title("Estilo de citas por defecto")
+        .model(&gtk::StringList::new(&nombres))
+        .selected(Estilo::TODOS.iter().position(|e| *e == actual).unwrap_or(0) as u32)
+        .build();
+    estilo.connect_selected_notify(move |row| {
+        let Some(e) = Estilo::TODOS.get(row.selected() as usize).copied() else {
+            return;
+        };
+        if e == crate::citas::estilo_por_defecto() {
+            return;
+        }
+        crate::citas::set_estilo_por_defecto(e);
+        on_lectura();
+        if persist {
+            glib::spawn_future_local(async move {
+                let _ = gio::spawn_blocking(move || {
+                    let mut s = crate::state::AppState::load();
+                    s.citas_estilo = e;
+                    s.save()
+                })
+                .await;
+            });
+        }
+    });
+    group.add(&estilo);
+    group
 }
 
 /// Grupo «Tabla de contenidos» (035): los valores que toma un ` ```toc ` que no escribe esa

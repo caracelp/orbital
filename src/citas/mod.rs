@@ -3,6 +3,8 @@
 //! citas de la nota y pone la bibliografía en su bloque o al final. Una nota sin citas ni bloque
 //! de bibliografía no pide el catálogo (FR-031).
 
+pub mod sugerir;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -16,6 +18,9 @@ use orbital_vault::render::{Block, BlockKind, GeneratedKind, Inline, RenderDoc};
 
 /// Prefijo de los enlaces de una cita formateada: `orbital-cita:clave1;clave2`.
 pub const URL_CITA: &str = "orbital-cita:";
+/// Marca (en `Inline::Styled::raw_spec`) de una entrada de la bibliografía: la vista le da
+/// sangría francesa.
+pub const ENTRADA: &str = "\u{0}bibliografia";
 /// Prefijo de una cita con alguna clave que no está en el catálogo.
 pub const URL_CITA_FALTA: &str = "orbital-cita-falta:";
 
@@ -33,6 +38,15 @@ pub fn set_estilo_por_defecto(estilo: Estilo) {
 }
 
 static CATALOGO: Mutex<Option<(u64, Arc<Catalogo>)>> = Mutex::new(None);
+
+/// El catálogo, solo si ya está armado para este índice (para el hilo de GTK).
+pub fn catalogo_listo(index: &orbital_vault::SearchIndex) -> Option<Arc<Catalogo>> {
+    let guardado = CATALOGO.lock().unwrap_or_else(|e| e.into_inner());
+    guardado
+        .as_ref()
+        .filter(|(g, _)| *g == index.generacion_fuentes())
+        .map(|(_, c)| Arc::clone(c))
+}
 
 /// El catálogo de la bóveda; se arma de nuevo solo si cambió alguna fuente.
 pub fn catalogo(index: &orbital_vault::SearchIndex) -> Arc<Catalogo> {
@@ -212,7 +226,12 @@ fn bibliografia(
             inls.push(Inline::Text(format!("{n}. ")));
         }
         inls.extend(a_inlines(&e.texto));
-        bloques.push(bloque(BlockKind::Paragraph(inls)));
+        bloques.push(bloque(BlockKind::Paragraph(vec![Inline::Styled {
+            raw_spec: ENTRADA.to_owned(),
+            fg: None,
+            bg: None,
+            children: inls,
+        }])));
     }
     BlockKind::Group(bloques)
 }

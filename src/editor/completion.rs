@@ -473,6 +473,20 @@ impl LinkCompletionPopover {
         self.show_suggestions(suggestions, "tipos de relación")
     }
 
+    /// Las fuentes para una cita (081): la clave y «Autor (año). Título».
+    pub fn filter_cita_query(&self, lista: Vec<crate::citas::sugerir::Sugerencia>) -> usize {
+        let suggestions = lista
+            .into_iter()
+            .map(|s| Suggestion {
+                label: s.clave.clone(),
+                detail: s.detalle,
+                target: s.clave,
+                icon: None,
+            })
+            .collect();
+        self.show_suggestions(suggestions, "fuentes")
+    }
+
     /// Los bloques de `nota` cuyo id o texto contienen `query` (026).
     pub fn filter_block_query(
         &self,

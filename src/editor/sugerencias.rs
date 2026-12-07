@@ -14,9 +14,14 @@ impl Editor {
         }
 
         if let Some((nota, filtro, start)) = code::block_query_at_cursor(&i.buffer) {
+            i.completion_is_cita.set(false);
             self.sugerir_bloques(nota, &filtro, start);
             return;
         }
+        if self.sugerir_citas() {
+            return;
+        }
+        i.completion_is_cita.set(false);
         let link_query = code::link_query_at_cursor(&i.buffer);
         let tag_query = link_query
             .is_none()
@@ -150,6 +155,66 @@ impl Editor {
                 }
             }
         }
+    }
+
+    /// Sugerencias de citas al escribir `[@`, `; @` o `@clave` (081). Devuelve si el cursor está
+    /// escribiendo una clave (aunque no haya sugerencias todavía).
+    fn sugerir_citas(&self) -> bool {
+        let i = &self.0;
+        let cursor = i.buffer.iter_at_offset(i.buffer.cursor_position());
+        let mut inicio = cursor;
+        inicio.set_line_offset(0);
+        let antes = i.buffer.text(&inicio, &cursor, true);
+        let Some((prefijo, byte)) = crate::citas::sugerir::consulta(&antes) else {
+            return false;
+        };
+        let start = inicio.offset() + antes[..byte].chars().count() as i32;
+        if i.completion_dismissed_at.get() == Some(start) {
+            return true;
+        }
+        let Some(index) = i.search_index.borrow().clone() else {
+            return false;
+        };
+        let catalogo = index
+            .read()
+            .ok()
+            .and_then(|idx| crate::citas::catalogo_listo(&idx));
+        let Some(catalogo) = catalogo else {
+            // El catálogo se arma en otro hilo; al llegar se vuelve a mirar el cursor.
+            let this = self.clone();
+            glib::spawn_future_local(async move {
+                let listo = gio::spawn_blocking(move || {
+                    index.read().ok().map(|idx| crate::citas::catalogo(&idx))
+                })
+                .await;
+                if matches!(listo, Ok(Some(_))) {
+                    this.check_link_completion();
+                }
+            });
+            return true;
+        };
+        let texto = i
+            .buffer
+            .text(&i.buffer.start_iter(), &i.buffer.end_iter(), true);
+        let citadas = orbital_vault::citas::claves_markdown(&texto);
+        let citadas: Vec<&str> = citadas.iter().map(|c| &**c).filter(|c| *c != prefijo).collect();
+        let lista = crate::citas::sugerir::sugerencias(&catalogo, prefijo, &citadas, 8);
+        i.completion_active_start.set(Some(start));
+        i.completion_is_tag.set(false);
+        i.completion_is_marker.set(false);
+        i.completion_is_relation.set(false);
+        i.completion_is_icon.set(false);
+        i.completion_is_template.set(false);
+        i.completion_is_fm_key.set(false);
+        i.completion_is_word.set(false);
+        i.completion_is_cita.set(true);
+        if i.completion.filter_cita_query(lista) > 0 {
+            let rect = code::cursor_popup_rect(&i.view, &i.buffer);
+            i.completion.popup_at(&rect);
+        } else {
+            i.completion.popdown();
+        }
+        true
     }
 
     /// Sugerencias de `[[nota#^filtro` (026, FR-010): los bloques con id de la nota, leída en

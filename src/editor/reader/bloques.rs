@@ -1967,7 +1967,12 @@ impl Reader {
                         .as_deref()
                         .and_then(|c| orbital_vault::colores::resolver_bg(c, &propios));
                     drop(propios);
-                    if fg_hex.is_none() && bg_hex.is_none() {
+                    if raw_spec == crate::citas::ENTRADA {
+                        // Entrada de la bibliografía (081): sangría francesa.
+                        let mut more = tags.to_vec();
+                        more.push(self.colgada_tag());
+                        self.inlines(s, end, children, &more);
+                    } else if fg_hex.is_none() && bg_hex.is_none() {
                         let refs: Vec<&gtk::TextTag> = tags.iter().collect();
                         if raw_spec == "==" {
                             buf.insert_with_tags(end, "==", &refs);
