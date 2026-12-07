@@ -197,7 +197,11 @@ impl Editor {
             .buffer
             .text(&i.buffer.start_iter(), &i.buffer.end_iter(), true);
         let citadas = orbital_vault::citas::claves_markdown(&texto);
-        let citadas: Vec<&str> = citadas.iter().map(|c| &**c).filter(|c| *c != prefijo).collect();
+        let citadas: Vec<&str> = citadas
+            .iter()
+            .map(|c| &**c)
+            .filter(|c| *c != prefijo)
+            .collect();
         let lista = crate::citas::sugerir::sugerencias(&catalogo, prefijo, &citadas, 8);
         i.completion_active_start.set(Some(start));
         i.completion_is_tag.set(false);

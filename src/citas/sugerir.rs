@@ -18,7 +18,9 @@ pub fn consulta(antes: &str) -> Option<(&str, usize)> {
     if !prefijo.chars().all(es_clave) {
         return None;
     }
-    let previo = antes[..arroba].strip_suffix('-').unwrap_or(&antes[..arroba]);
+    let previo = antes[..arroba]
+        .strip_suffix('-')
+        .unwrap_or(&antes[..arroba]);
     let valido = match previo.chars().next_back() {
         None => true,
         Some('[') => true,
@@ -216,7 +218,8 @@ mod medir {
                 )
             })
             .collect::<Vec<(RelPath, Vec<(String, orbital_vault::props::PropValue)>)>>();
-        let cat = orbital_citas::Catalogo::desde_notas(notas.iter().map(|(r, v)| (r, v.as_slice())), 0);
+        let cat =
+            orbital_citas::Catalogo::desde_notas(notas.iter().map(|(r, v)| (r, v.as_slice())), 0);
         for q in ["", "a", "autor19", "term", "zzz"] {
             let t = std::time::Instant::now();
             let n = super::sugerencias(&cat, q, &[], 8).len();

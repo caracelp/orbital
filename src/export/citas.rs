@@ -235,6 +235,15 @@ fn bibliography(blocks: &[Block], numbered: bool) -> String {
                 out.push_str(&format!("<h{level}>{}</h{level}>", inline_html(inlines)))
             }
             BlockKind::Paragraph(inlines) => {
+                // La entrada viene envuelta en la marca de sangría francesa de la Lectura.
+                let inlines = match inlines.as_slice() {
+                    [
+                        Inline::Styled {
+                            raw_spec, children, ..
+                        },
+                    ] if raw_spec == crate::citas::ENTRADA => children.as_slice(),
+                    otro => otro,
+                };
                 // Solo las entradas Vancouver empiezan con el número que añadió aplicar().
                 let numbered_entry = numbered
                     && matches!(inlines.first(),Some(Inline::Text(t)) if t.strip_suffix(". ").is_some_and(|n|n.parse::<usize>().is_ok()));
