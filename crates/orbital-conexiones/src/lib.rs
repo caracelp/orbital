@@ -4,19 +4,137 @@
 //! «parecidas a esta nota o sección» y «buscar por significado». Todo bloquea: la app lo llama
 //! desde otro hilo.
 
+pub mod cache;
 pub mod lexico;
+pub mod modelo;
 pub mod raices;
 pub mod unidades;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use orbital_vault::RelPath;
 use orbital_vault::fold::fold;
 use orbital_vault::search::{Doc, SearchIndex};
 
 use lexico::{Candidatos, Lexico};
+use modelo::{Modelo, Vector};
 pub use unidades::Tipo;
+
+/// Peso del léxico en el puntaje combinado cuando hay modelo (R4); sin modelo es 1.
+pub const PESO_LEXICO: f32 = 0.5;
+/// Candidatos de cada motor que entran a la combinación (R4).
+const CANDIDATOS_POR_MOTOR: usize = 100;
+
+/// Una unidad sin vector del modelo: lo necesario para calcularlo sin el motor.
+#[derive(Clone, Debug)]
+pub struct Pendiente {
+    pub unidad: u32,
+    pub huella: u64,
+    pub ruta: RelPath,
+    pub lineas: (u32, u32),
+    pub html: bool,
+}
+
+/// Un vector calculado para una unidad (cero si el texto no tiene tokens conocidos).
+pub type Calculado = (u32, u64, Vector);
+
+struct Semantico {
+    modelo: Arc<Modelo>,
+    /// Por id de unidad: huella y vector.
+    vectores: Vec<Option<(u64, Vector)>>,
+}
+
+impl Semantico {
+    fn poner(&mut self, unidad: u32, huella: u64, v: Vector) {
+        let i = unidad as usize;
+        if self.vectores.len() <= i {
+            self.vectores.resize(i + 1, None);
+        }
+        self.vectores[i] = Some((huella, v));
+    }
+
+    fn vector(&self, unidad: u32) -> Option<&Vector> {
+        self.vectores.get(unidad as usize)?.as_ref().map(|(_, v)| v)
+    }
+}
+
+/// Texto de cada rango de líneas de una nota (para el modelo), leído del archivo.
+fn textos_de(raiz: &Path, ruta: &RelPath, html: bool, rangos: &[(u32, u32)]) -> Vec<String> {
+    let Ok(texto) = std::fs::read_to_string(ruta.to_path(raiz)) else {
+        return vec![String::new(); rangos.len()];
+    };
+    if html {
+        let t = orbital_vault::html_text::html_text(&texto);
+        return vec![t; rangos.len()];
+    }
+    let lineas: Vec<&str> = texto.lines().collect();
+    rangos
+        .iter()
+        .map(|&(a, b)| {
+            let a = (a.max(1) - 1) as usize;
+            let b = (b as usize).min(lineas.len());
+            if a >= b {
+                String::new()
+            } else {
+                lineas[a..b].join("\n")
+            }
+        })
+        .collect()
+}
+
+/// Calcula los vectores de `pendientes` sin tocar el motor: reusa los `guardados` por huella y
+/// lee cada nota una vez. Devuelve `None` si se cancela. `avance(hechas, total)` va por unidad.
+pub fn calcular(
+    modelo: &Modelo,
+    raiz: &Path,
+    pendientes: &[Pendiente],
+    guardados: &HashMap<u64, Vector>,
+    avance: &mut dyn FnMut(usize, usize),
+    cancelar: &AtomicBool,
+) -> Option<Vec<Calculado>> {
+    let total = pendientes.len();
+    let mut out = Vec::with_capacity(total);
+    let mut i = 0;
+    while i < total {
+        if cancelar.load(Ordering::Relaxed) {
+            return None;
+        }
+        // Las unidades de una misma nota vienen juntas.
+        let ruta = &pendientes[i].ruta;
+        let fin = pendientes[i..]
+            .iter()
+            .position(|p| p.ruta != *ruta)
+            .map_or(total, |n| i + n);
+        let grupo = &pendientes[i..fin];
+        let faltan: Vec<&Pendiente> = grupo
+            .iter()
+            .filter(|p| !guardados.contains_key(&p.huella))
+            .collect();
+        let textos = if faltan.is_empty() {
+            Vec::new()
+        } else {
+            let rangos: Vec<(u32, u32)> = faltan.iter().map(|p| p.lineas).collect();
+            textos_de(raiz, ruta, grupo[0].html, &rangos)
+        };
+        let mut nuevos = faltan.iter().zip(&textos);
+        for p in grupo {
+            let v = match guardados.get(&p.huella) {
+                Some(v) => *v,
+                None => nuevos
+                    .next()
+                    .and_then(|(_, t)| modelo.codificar(t))
+                    .unwrap_or([0; modelo::DIM]),
+            };
+            out.push((p.unidad, p.huella, v));
+        }
+        i = fin;
+        avance(i, total);
+    }
+    Some(out)
+}
 
 /// Opciones del motor.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -86,6 +204,7 @@ pub struct Motor {
     notas: Vec<Option<Nota>>,
     por_ruta: HashMap<RelPath, u32>,
     libres: Vec<u32>,
+    semantico: Option<Semantico>,
 }
 
 fn es_html(ruta: &RelPath) -> bool {
@@ -110,6 +229,7 @@ impl Motor {
             notas: Vec::new(),
             por_ruta: HashMap::new(),
             libres: Vec::new(),
+            semantico: None,
         };
         let mut docs: Vec<_> = indice.docs().collect();
         // Orden fijo: los ids (y los empates) no dependen del orden del HashMap.
@@ -177,6 +297,11 @@ impl Motor {
         if let Some(n) = self.notas[id as usize].take() {
             for u in n.unidades {
                 self.lexico.quitar(u);
+                if let Some(s) = self.semantico.as_mut()
+                    && let Some(v) = s.vectores.get_mut(u as usize)
+                {
+                    *v = None;
+                }
             }
         }
         self.libres.push(id);
@@ -187,7 +312,161 @@ impl Motor {
         self.quitar(ruta);
         if let Some(doc) = doc {
             self.insertar(ruta, doc, true);
+            // Con el modelo activo, los vectores de la nota se calculan ya (en el hilo que llama).
+            if let Some(s) = &self.semantico {
+                let modelo = s.modelo.clone();
+                let pendientes = self.pendientes_de(ruta);
+                let nada = AtomicBool::new(false);
+                if let Some(c) = calcular(
+                    &modelo,
+                    &self.raiz,
+                    &pendientes,
+                    &HashMap::new(),
+                    &mut |_, _| {},
+                    &nada,
+                ) {
+                    self.poner_vectores(c);
+                }
+            }
         }
+    }
+
+    fn pendientes_de(&self, ruta: &RelPath) -> Vec<Pendiente> {
+        let Some(&id) = self.por_ruta.get(ruta) else {
+            return Vec::new();
+        };
+        let Some(n) = self.notas[id as usize].as_ref() else {
+            return Vec::new();
+        };
+        n.unidades
+            .iter()
+            .filter_map(|&u| {
+                let d = self.lexico.unidad(u)?;
+                let ya = self.semantico.as_ref().and_then(|s| {
+                    s.vectores
+                        .get(u as usize)?
+                        .as_ref()
+                        .filter(|(h, _)| *h == d.huella)
+                });
+                ya.is_none().then(|| Pendiente {
+                    unidad: u,
+                    huella: d.huella,
+                    ruta: n.ruta.clone(),
+                    lineas: d.lineas,
+                    html: n.html,
+                })
+            })
+            .collect()
+    }
+
+    /// Las unidades sin vector del modelo, agrupadas por nota.
+    pub fn pendientes_modelo(&self) -> Vec<Pendiente> {
+        let mut rutas: Vec<&RelPath> = self.por_ruta.keys().collect();
+        rutas.sort_unstable();
+        rutas
+            .into_iter()
+            .flat_map(|r| self.pendientes_de(r))
+            .collect()
+    }
+
+    fn poner_vectores(&mut self, calculados: Vec<Calculado>) {
+        let Some(s) = self.semantico.as_mut() else {
+            return;
+        };
+        for (u, huella, v) in calculados {
+            // La unidad puede haber cambiado mientras se calculaba: solo si la huella coincide.
+            if self.lexico.unidad(u).is_some_and(|d| d.huella == huella) {
+                s.poner(u, huella, v);
+            }
+        }
+    }
+
+    /// Activa el modelo con los vectores calculados por [`calcular`]. Las unidades que cambiaron
+    /// mientras tanto se calculan acá.
+    pub fn instalar_modelo(&mut self, modelo: Arc<Modelo>, calculados: Vec<Calculado>) {
+        self.semantico = Some(Semantico {
+            modelo: modelo.clone(),
+            vectores: vec![None; self.lexico.tope_ids()],
+        });
+        self.poner_vectores(calculados);
+        let faltan = self.pendientes_modelo();
+        if !faltan.is_empty() {
+            let nada = AtomicBool::new(false);
+            if let Some(c) = calcular(
+                &modelo,
+                &self.raiz,
+                &faltan,
+                &HashMap::new(),
+                &mut |_, _| {},
+                &nada,
+            ) {
+                self.poner_vectores(c);
+            }
+        }
+    }
+
+    /// Suelta el modelo y sus vectores (la caché queda en disco).
+    pub fn liberar_modelo(&mut self) {
+        self.semantico = None;
+    }
+
+    pub fn modelo_activo(&self) -> bool {
+        self.semantico.is_some()
+    }
+
+    /// Los vectores de las unidades vivas, por huella, para guardar en la caché.
+    pub fn vectores_para_cache(&self) -> HashMap<u64, Vector> {
+        let Some(s) = &self.semantico else {
+            return HashMap::new();
+        };
+        s.vectores.iter().flatten().map(|&(h, v)| (h, v)).collect()
+    }
+
+    /// Combina los puntajes léxicos con el coseno del modelo contra `consulta` (R4). Sin modelo o
+    /// sin vector de consulta, devuelve los léxicos tal cual.
+    fn combinar(
+        &self,
+        lexicos: Vec<(u32, f32)>,
+        consulta: Option<&Vector>,
+        es_candidata: impl Fn(u32) -> bool,
+    ) -> Vec<(u32, f32, f32, f32)> {
+        let (Some(s), Some(q)) = (&self.semantico, consulta) else {
+            return lexicos.into_iter().map(|(u, l)| (u, l, l, 0.0)).collect();
+        };
+        if q.iter().all(|&x| x == 0) {
+            return lexicos.into_iter().map(|(u, l)| (u, l, l, 0.0)).collect();
+        }
+        let mut por_modelo: Vec<(u32, f32)> = s
+            .vectores
+            .iter()
+            .enumerate()
+            .filter_map(|(u, v)| {
+                let (_, v) = v.as_ref()?;
+                let u = u as u32;
+                es_candidata(u).then(|| (u, modelo::coseno(q, v).max(0.0)))
+            })
+            .collect();
+        let lex: HashMap<u32, f32> = lexicos.iter().copied().collect();
+        let mut mejores_lex = lexicos;
+        mejores_lex.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
+        mejores_lex.truncate(CANDIDATOS_POR_MOTOR);
+        por_modelo.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
+        por_modelo.truncate(CANDIDATOS_POR_MOTOR);
+        let mut union: Vec<u32> = mejores_lex
+            .iter()
+            .map(|x| x.0)
+            .chain(por_modelo.iter().map(|x| x.0))
+            .collect();
+        union.sort_unstable();
+        union.dedup();
+        union
+            .into_iter()
+            .map(|u| {
+                let l = lex.get(&u).copied().unwrap_or(0.0);
+                let m = s.vector(u).map_or(0.0, |v| modelo::coseno(q, v).max(0.0));
+                (u, PESO_LEXICO * l + (1.0 - PESO_LEXICO) * m, l, m)
+            })
+            .collect()
     }
 
     pub fn renombrar(&mut self, viejo: &RelPath, nuevo: &RelPath) {
@@ -238,6 +517,8 @@ impl Motor {
             }
         };
         let crudos = self.lexico.parecidas(consulta, cand, id_nota);
+        let q = self.semantico.as_ref().and_then(|s| s.vector(consulta));
+        let crudos = self.combinar(crudos, q, |u| self.lexico.es_candidata(u, cand, id_nota));
         Ok(self.armar(crudos, Some(nota), cantidad))
     }
 
@@ -252,12 +533,19 @@ impl Motor {
                 c.1 /= max;
             }
         }
+        let q = self
+            .semantico
+            .as_ref()
+            .and_then(|s| s.modelo.codificar(frase));
+        let crudos = self.combinar(crudos, q.as_ref(), |u| {
+            self.lexico.es_candidata(u, Candidatos::Hojas, u32::MAX)
+        });
         self.armar(crudos, None, cantidad)
     }
 
     fn armar(
         &self,
-        mut crudos: Vec<(u32, f32)>,
+        mut crudos: Vec<(u32, f32, f32, f32)>,
         activa: Option<&Nota>,
         cantidad: usize,
     ) -> Vec<Sugerencia> {
@@ -265,12 +553,12 @@ impl Motor {
         crudos.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
         let mut vistas = std::collections::HashSet::new();
         let mut elegidos = Vec::with_capacity(cantidad);
-        for (u, s) in crudos {
-            let Some(d) = self.lexico.unidad(u) else {
+        for c in crudos {
+            let Some(d) = self.lexico.unidad(c.0) else {
                 continue;
             };
             if vistas.insert(d.nota) {
-                elegidos.push((u, s));
+                elegidos.push(c);
                 if elegidos.len() == cantidad {
                     break;
                 }
@@ -278,7 +566,7 @@ impl Motor {
         }
         let mut out: Vec<Sugerencia> = elegidos
             .into_iter()
-            .filter_map(|(u, s)| {
+            .filter_map(|(u, s, lexico, modelo)| {
                 let d = self.lexico.unidad(u)?;
                 let n = self.notas[d.nota as usize].as_ref()?;
                 let estado = activa.map_or(Estado::Ninguno, |a| {
@@ -303,8 +591,8 @@ impl Motor {
                     seccion,
                     extracto,
                     puntaje: s,
-                    lexico: s,
-                    modelo: 0.0,
+                    lexico,
+                    modelo,
                     estado,
                 })
             })

@@ -52,6 +52,30 @@ impl Lexico {
         self.unidades.get(id as usize)?.as_ref()
     }
 
+    /// Las unidades vivas con su id.
+    pub fn vivas(&self) -> impl Iterator<Item = (u32, &Unidad)> {
+        self.unidades
+            .iter()
+            .enumerate()
+            .filter_map(|(i, u)| u.as_ref().map(|u| (i as u32, u)))
+    }
+
+    /// Un id más que el mayor id de unidad usado.
+    pub fn tope_ids(&self) -> usize {
+        self.unidades.len()
+    }
+
+    /// La unidad `id` es candidata de una comparación.
+    pub fn es_candidata(&self, id: u32, cand: Candidatos, excluir_nota: u32) -> bool {
+        self.unidad(id).is_some_and(|d| {
+            d.nota != excluir_nota
+                && match cand {
+                    Candidatos::Notas => d.tipo == Tipo::Nota,
+                    Candidatos::Hojas => d.hoja,
+                }
+        })
+    }
+
     pub fn unidades_vivas(&self) -> usize {
         self.unidades.len() - self.libres.len()
     }
