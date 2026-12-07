@@ -262,13 +262,13 @@ impl Window {
                     .to_string()
             })
         };
+        let indice_export = indice.as_ref().and_then(|i| i.read().ok());
         let generado = |lang: &str, cuerpo: &str| {
-            let idx = indice.as_ref().and_then(|i| i.read().ok());
             crate::editor::reader::generado_html(
                 lang,
                 cuerpo,
                 text,
-                idx.as_deref(),
+                indice_export.as_deref(),
                 vault.as_ref().map(|v| v.root()),
                 &href,
             )
@@ -280,6 +280,7 @@ impl Window {
             carrusel: Some(&carrusel),
             galeria: Some(&galeria),
             generado: Some(&generado),
+            indice: indice_export.as_deref(),
         };
         let es_html = text.trim_start().starts_with("<!doctype html>")
             || text.trim_start().starts_with("<!DOCTYPE html>")
