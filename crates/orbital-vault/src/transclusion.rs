@@ -753,6 +753,7 @@ fn inlines_html(out: &mut String, inlines: &[crate::render::Inline]) {
         match i {
             Inline::Text(t) => out.push_str(&escape(t)),
             Inline::FootnoteRef(nombre) => out.push_str(&escape(&format!("[^{nombre}]"))),
+            Inline::Cita(c) => out.push_str(&escape(&c.texto)),
             Inline::Code(t) => {
                 out.push_str("<code>");
                 out.push_str(&escape(t));

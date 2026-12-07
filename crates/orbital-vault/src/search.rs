@@ -101,6 +101,9 @@ pub struct Doc {
     pub outlinks: Vec<String>,
     /// Tareas Markdown `- [ ]` / `- [x]` de la nota (065: vista `TASK`).
     pub tasks: Vec<TaskDoc>,
+    /// Claves de las citas de Pandoc de la nota, sin repetir (081: «Citada por» y qué notas
+    /// abiertas mostrar de nuevo cuando cambia una fuente). Vacío si el texto no tiene `@`.
+    pub citas: Vec<Box<str>>,
 }
 
 /// Índice de búsqueda en memoria para toda la bóveda.
@@ -769,10 +772,18 @@ fn build_doc(path: &RelPath, zone: Zone, text: &str) -> Doc {
         extraer_tareas(text)
     };
 
+    // Citas de Pandoc (081). En `.html`, sobre el texto visible.
+    let citas = if is_html {
+        crate::citas::claves(&content)
+    } else {
+        crate::citas::claves_markdown(text)
+    };
+
     Doc {
         relaciones,
         outlinks,
         tasks,
+        citas,
         zone,
         folded,
         line_starts,

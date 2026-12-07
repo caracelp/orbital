@@ -1993,6 +1993,11 @@ impl Reader {
                         self.inlines(s, end, children, &more);
                     }
                 }
+                Inline::Cita(cita) => {
+                    // 081: hasta que llegue el formato de la cita, el texto original.
+                    let refs: Vec<&gtk::TextTag> = tags.iter().collect();
+                    buf.insert_with_tags(end, &cita.texto, &refs);
+                }
                 Inline::DataviewExpr(expr) => {
                     let mut more = tags.to_vec();
                     more.extend(table.lookup("emph"));
