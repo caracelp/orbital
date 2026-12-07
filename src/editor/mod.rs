@@ -258,6 +258,8 @@ struct Inner {
     completion_is_fm_key: Cell<bool>,
     /// El autocompletado abierto es palabra / valor de frontmatter / enlace al vuelo (069).
     completion_is_word: Cell<bool>,
+    /// La sugerencia abierta es de citas (081).
+    completion_is_cita: Cell<bool>,
     /// Marcas de saltos de cursor de una plantilla recién aplicada (066).
     template_marks: RefCell<Vec<gtk::TextMark>>,
     /// Bloques de la nota de `[[nota#^` (026): `(nota, bloques)`; `None` mientras se lee.
@@ -528,6 +530,7 @@ impl Editor {
                 completion_is_template: Cell::new(false),
                 completion_is_fm_key: Cell::new(false),
                 completion_is_word: Cell::new(false),
+                completion_is_cita: Cell::new(false),
                 template_marks: RefCell::new(Vec::new()),
                 completion_bloques: RefCell::new(None),
                 completion_vault: RefCell::new(std::sync::Weak::new()),
@@ -799,9 +802,12 @@ impl Editor {
                 let is_template = i.completion_is_template.get();
                 let is_fm_key = i.completion_is_fm_key.get();
                 let is_word = i.completion_is_word.get();
+                let is_cita = i.completion_is_cita.get();
                 i.completion_active_start.set(None);
                 i.completion_dismissed_at.set(Some(start_offset));
-                if is_tag {
+                if is_cita {
+                    code::insert_word_completion(&i.buffer, start_offset, &target);
+                } else if is_tag {
                     code::insert_tag_completion(&i.buffer, start_offset, &target);
                 } else if is_marker {
                     code::insert_marker_completion(&i.buffer, start_offset, &target);

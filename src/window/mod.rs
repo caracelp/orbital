@@ -331,6 +331,8 @@ impl Window {
         editor::reader::set_indice_defaults(state.indice.clone());
         // Notas parecidas (080).
         crate::parecidas_panel::set_preferencias(state.parecidas.clone());
+        // Estilo de citas por defecto (081).
+        crate::citas::set_estilo_por_defecto(state.citas_estilo);
         // El tamaño por defecto es el de la ventana sin maximizar (056): la app abre maximizada
         // (`Window::maximize`, antes de `present`) y vuelve a este tamaño si se desmaximiza.
         let (default_w, default_h) = state.restore_size();

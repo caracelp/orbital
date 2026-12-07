@@ -80,6 +80,15 @@ impl Reader {
             .foreground(crate::style::LINK_FG.hex())
             .underline(pango::Underline::Single)
             .build());
+        // Una cita formateada (081): del color de los enlaces, sin subrayado.
+        add(gtk::TextTag::builder()
+            .name("cita")
+            .foreground(crate::style::LINK_FG.hex())
+            .build());
+        add(gtk::TextTag::builder()
+            .name("cita-falta")
+            .foreground(crate::style::LINK_MISSING_FG.hex())
+            .build());
         add(gtk::TextTag::builder()
             .name("link-missing")
             .foreground(crate::style::LINK_MISSING_FG.hex())
@@ -424,6 +433,27 @@ impl Reader {
             .build();
         table.add(&tag);
         self.0.indents.borrow_mut().push((tag.clone(), extra));
+        tag
+    }
+
+    /// Sangría francesa de una entrada de bibliografía (081): el margen sigue a la columna, como
+    /// [`Self::indent_tag`]. Con sangría negativa, Pango deja el primer renglón en el margen y
+    /// corre los siguientes 36 px.
+    pub(super) fn colgada_tag(&self) -> gtk::TextTag {
+        let table = self.buffer().tag_table();
+        if let Some(t) = table.lookup("bibliografia-entrada") {
+            // Encima de las etiquetas de renglón creadas después (que fijan su propia sangría).
+            t.set_priority(table.size() - 1);
+            return t;
+        }
+        let tag = gtk::TextTag::builder()
+            .name("bibliografia-entrada")
+            .left_margin(self.0.side.get())
+            .indent(-36)
+            .pixels_below_lines(6)
+            .build();
+        table.add(&tag);
+        self.0.indents.borrow_mut().push((tag.clone(), 0));
         tag
     }
 

@@ -1184,6 +1184,7 @@ fn exportar_carrusel_en_webkit() {
         let rel = orbital_vault::RelPath::new("wiki/n.md").unwrap();
         let resolver = |c: &mut orbital_vault::carrusel::Carrusel| vault.resolver_carrusel(&rel, c);
         let m = crate::export::Medios {
+            indice: None,
             carpeta: Some(root.join("wiki")),
             adjunto: None,
             reproducibles: false,

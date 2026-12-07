@@ -1902,7 +1902,15 @@ impl Reader {
                 }
                 Inline::Link { url, children } => {
                     let is_missing = self.0.is_missing.borrow().as_ref().is_some_and(|f| f(url));
-                    let tag_name = if is_missing { "link-missing" } else { "link" };
+                    let tag_name = if url.starts_with(crate::citas::URL_CITA_FALTA) {
+                        "cita-falta"
+                    } else if url.starts_with(crate::citas::URL_CITA) {
+                        "cita"
+                    } else if is_missing {
+                        "link-missing"
+                    } else {
+                        "link"
+                    };
                     let start_mark = buf.create_mark(None, end, true);
                     let tag = self.link_tag(s, url);
                     let mut more = tags.to_vec();
@@ -1959,7 +1967,12 @@ impl Reader {
                         .as_deref()
                         .and_then(|c| orbital_vault::colores::resolver_bg(c, &propios));
                     drop(propios);
-                    if fg_hex.is_none() && bg_hex.is_none() {
+                    if raw_spec == crate::citas::ENTRADA {
+                        // Entrada de la bibliografía (081): sangría francesa.
+                        let mut more = tags.to_vec();
+                        more.push(self.colgada_tag());
+                        self.inlines(s, end, children, &more);
+                    } else if fg_hex.is_none() && bg_hex.is_none() {
                         let refs: Vec<&gtk::TextTag> = tags.iter().collect();
                         if raw_spec == "==" {
                             buf.insert_with_tags(end, "==", &refs);
@@ -1992,6 +2005,11 @@ impl Reader {
                         more.push(tag);
                         self.inlines(s, end, children, &more);
                     }
+                }
+                Inline::Cita(cita) => {
+                    // 081: hasta que llegue el formato de la cita, el texto original.
+                    let refs: Vec<&gtk::TextTag> = tags.iter().collect();
+                    buf.insert_with_tags(end, &cita.texto, &refs);
                 }
                 Inline::DataviewExpr(expr) => {
                     let mut more = tags.to_vec();

@@ -13,6 +13,7 @@ pub mod bloques;
 pub mod callouts;
 pub mod carrusel;
 pub mod casillas_carpetas;
+pub mod citas;
 pub mod colores;
 pub mod columnas;
 pub mod complementos;

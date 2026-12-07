@@ -162,6 +162,9 @@ pub enum GeneratedKind {
     Consulta,
     /// Consulta Dataview sin JS (065): `dataview` o `dv` ([`crate::dataview`]).
     Dataview,
+    /// Lugar de la bibliografía de las citas (081): `bibliografia`, `referencias` o
+    /// `bibliography`. El cuerpo admite `titulo:`.
+    Bibliografia,
 }
 
 impl GeneratedKind {
@@ -173,6 +176,9 @@ impl GeneratedKind {
             "cardlink" => Some(Self::CardLink),
             "consulta" => Some(Self::Consulta),
             "dataview" | "dv" => Some(Self::Dataview),
+            "bibliografia" | "bibliografía" | "referencias" | "bibliography" => {
+                Some(Self::Bibliografia)
+            }
             _ => None,
         }
     }
@@ -300,6 +306,10 @@ pub enum Inline {
     DataviewExpr(String),
     /// Spoiler en línea `||texto oculto||` (067).
     Spoiler(Vec<Inline>),
+    /// Una cita de Pandoc `[@clave]` o `@clave` (081). El formato depende del estilo y del
+    /// catálogo de fuentes: lo arma `orbital-citas` al mostrar. Sin fuente, se muestra
+    /// `Cita::texto`.
+    Cita(Box<crate::citas::Cita>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1308,6 +1318,7 @@ fn parse_generated(kind: GeneratedKind, body: &str) -> Option<Vec<crate::props::
             | GeneratedKind::Consulta
             | GeneratedKind::Indice
             | GeneratedKind::Dataview
+            | GeneratedKind::Bibliografia
     ) {
         return Some(Vec::new());
     }
@@ -1399,6 +1410,11 @@ fn parse_inlines(ctx: &Ctx, evs: &[Ev], i: &mut usize, until: TagEnd) -> Vec<Inl
 
 /// Fusiona nodos `Inline::Text` contiguos y expande los wikilinks `[[...]]`.
 fn collapse_and_expand_inlines(raw: Vec<Inline>) -> Vec<Inline> {
+    collapse_expand(raw, true)
+}
+
+/// `citas`: si se buscan citas en el texto (081). No en el texto de un enlace.
+fn collapse_expand(raw: Vec<Inline>, citas: bool) -> Vec<Inline> {
     let mut merged: Vec<Inline> = Vec::with_capacity(raw.len());
     for item in raw {
         if let Inline::Text(t) = item {
@@ -1417,23 +1433,39 @@ fn collapse_and_expand_inlines(raw: Vec<Inline>) -> Vec<Inline> {
         match item {
             Inline::Text(t) => {
                 let limpio = clean_inline_fields(&t);
-                for piece in expand_text_wikilinks(&limpio) {
-                    match piece {
-                        Inline::Text(plain) => {
-                            for st in expand_text_styled(&plain) {
-                                out.push(expand_icons_in_inline(st));
+                for tramo in expand_text_citas(&limpio, citas) {
+                    let Inline::Text(tramo) = tramo else {
+                        out.push(tramo);
+                        continue;
+                    };
+                    for piece in expand_text_wikilinks(&tramo) {
+                        match piece {
+                            Inline::Text(plain) => {
+                                for st in expand_text_styled(&plain) {
+                                    out.push(expand_icons_in_inline(st));
+                                }
                             }
+                            other => out.push(other),
                         }
-                        other => out.push(other),
                     }
                 }
             }
-            Inline::Strong(c) => out.push(Inline::Strong(collapse_and_expand_inlines(c))),
-            Inline::Emph(c) => out.push(Inline::Emph(collapse_and_expand_inlines(c))),
-            Inline::Strike(c) => out.push(Inline::Strike(collapse_and_expand_inlines(c))),
+            Inline::Strong(c) => out.push(Inline::Strong(collapse_expand(c, citas))),
+            Inline::Emph(c) => out.push(Inline::Emph(collapse_expand(c, citas))),
+            Inline::Strike(c) => out.push(Inline::Strike(collapse_expand(c, citas))),
             Inline::Link { url, children } => out.push(Inline::Link {
                 url,
-                children: collapse_and_expand_inlines(children),
+                // El texto de un enlace no tiene citas (081): vuelven a ser texto.
+                children: collapse_expand(
+                    children
+                        .into_iter()
+                        .map(|c| match c {
+                            Inline::Cita(c) => Inline::Text(c.texto),
+                            otro => otro,
+                        })
+                        .collect(),
+                    false,
+                ),
             }),
             Inline::Styled {
                 raw_spec,
@@ -1444,13 +1476,39 @@ fn collapse_and_expand_inlines(raw: Vec<Inline>) -> Vec<Inline> {
                 raw_spec,
                 fg,
                 bg,
-                children: collapse_and_expand_inlines(children),
+                children: collapse_expand(children, citas),
             }),
-            Inline::Spoiler(c) => out.push(Inline::Spoiler(collapse_and_expand_inlines(c))),
+            Inline::Spoiler(c) => out.push(Inline::Spoiler(collapse_expand(c, citas))),
             other => out.push(other),
         }
     }
     expand_spoilers_in_inlines(expand_cross_inline_styled(out))
+}
+
+/// Separa las citas de Pandoc de un tramo de texto (081) y saca las marcas de escape. Sin `@`
+/// ni marcas, no copia nada.
+fn expand_text_citas(text: &str, citas: bool) -> Vec<Inline> {
+    let tiene_escape = text.contains(crate::citas::ESCAPE);
+    if !tiene_escape && (!citas || !text.as_bytes().contains(&b'@')) {
+        return vec![Inline::Text(text.to_owned())];
+    }
+    let limpio = |t: &str| Inline::Text(crate::citas::sin_escapes(t).into_owned());
+    if !citas {
+        return vec![limpio(text)];
+    }
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (rango, cita) in crate::citas::buscar(text) {
+        if at < rango.start {
+            out.push(limpio(&text[at..rango.start]));
+        }
+        out.push(Inline::Cita(Box::new(cita)));
+        at = rango.end;
+    }
+    if at < text.len() || out.is_empty() {
+        out.push(limpio(&text[at..]));
+    }
+    out
 }
 
 fn expand_icons_in_inline(inl: Inline) -> Inline {
@@ -1929,6 +1987,21 @@ fn expand_text_wikilinks(text: &str) -> Vec<Inline> {
 
 /// Usa rangos del fuente; nunca busca nuevamente `#` en texto que el parser haya decodificado.
 fn text_with_tags(ctx: &Ctx, text: &str, range: &Range<usize>) -> Vec<Inline> {
+    let mut out = text_with_tags_sin_escape(ctx, text, range);
+    // `\@` y `\[` (081): pulldown-cmark saca la barra y el evento empieza en el carácter
+    // escapado. Se marca para que no abra una cita.
+    let b = ctx.text.as_bytes();
+    let escapado = text.starts_with(['@', '['])
+        && range.start > 0
+        && b.get(range.start - 1) == Some(&b'\\')
+        && (range.start < 2 || b[range.start - 2] != b'\\');
+    if escapado && let Some(Inline::Text(t)) = out.first_mut() {
+        t.insert(0, crate::citas::ESCAPE);
+    }
+    out
+}
+
+fn text_with_tags_sin_escape(ctx: &Ctx, text: &str, range: &Range<usize>) -> Vec<Inline> {
     if ctx.text.get(range.clone()) != Some(text) {
         return vec![Inline::Text(text.to_owned())];
     }
@@ -2037,6 +2110,7 @@ pub fn plain_text(inlines: &[Inline]) -> String {
         match i {
             Inline::Text(t) | Inline::Code(t) => s.push_str(t),
             Inline::FootnoteRef(nombre) => s.push_str(&format!("[^{nombre}]")),
+            Inline::Cita(c) => s.push_str(&c.texto),
             Inline::Strong(c)
             | Inline::Emph(c)
             | Inline::Strike(c)

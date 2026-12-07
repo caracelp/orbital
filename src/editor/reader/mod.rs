@@ -142,6 +142,8 @@ struct Inner {
     scroller: gtk::ScrolledWindow,
     /// Contenido de las definiciones de notas al pie para los tooltips (012).
     fn_defs: RefCell<HashMap<String, String>>,
+    /// Entrada de bibliografía de cada fuente citada, por clave, para el tooltip de las citas (081).
+    citas: RefCell<HashMap<String, String>>,
     /// Cada volcado nuevo cancela el anterior.
     generation: Cell<u64>,
     blocks: RefCell<Vec<BlockInfo>>,
@@ -282,6 +284,7 @@ impl Reader {
             view,
             scroller,
             fn_defs: RefCell::new(HashMap::new()),
+            citas: RefCell::new(HashMap::new()),
             generation: Cell::new(0),
             blocks: RefCell::new(Vec::new()),
             header: Cell::new(None),
@@ -368,6 +371,16 @@ impl Reader {
                 if let Some(motivo) = Reader(i.clone()).error_de_formula_en(&inicio) {
                     tooltip.set_text(Some(&motivo));
                     return true;
+                }
+                // Una cita: la entrada de su fuente, o qué clave falta (081).
+                for tag in inicio.tags() {
+                    let Some(url) = i.links.borrow().get(&tag).cloned() else {
+                        continue;
+                    };
+                    if let Some(t) = crate::citas::tooltip(&url, &i.citas.borrow()) {
+                        tooltip.set_text(Some(&t));
+                        return true;
+                    }
                 }
                 for tag in inicio.tags() {
                     let Some(nombre) = tag
@@ -573,6 +586,11 @@ impl Reader {
     }
 
     /// Al hacer clic en un enlace.
+    /// Las entradas de las fuentes citadas en la nota, para los tooltips (081).
+    pub fn set_citas(&self, entradas: HashMap<String, String>) {
+        *self.0.citas.borrow_mut() = entradas;
+    }
+
     pub fn set_on_link(&self, f: impl Fn(&str) + 'static) {
         *self.0.on_link.borrow_mut() = Some(Box::new(f));
     }
