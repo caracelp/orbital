@@ -154,6 +154,102 @@ fn coincidencias(r: Resultado) -> BlockKind {
     BlockKind::List { start: None, items }
 }
 
+/// Resultado estático para las notas HTML; toda interpolación se escapa.
+pub(super) fn html_bloque(
+    raw: &str,
+    index: Option<&orbital_vault::SearchIndex>,
+    raiz: Option<&Path>,
+    href: &dyn Fn(&orbital_vault::RelPath) -> String,
+) -> String {
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let c = match consulta::parse(raw) {
+        Ok(c) => c,
+        Err(e) => {
+            return format!(
+                "<p><em>La consulta tiene un error en la {}</em></p>",
+                esc(&e.to_string())
+            );
+        }
+    };
+    let Some(index) = index else {
+        return "<p>Consulta: esperando el índice de la bóveda…</p>".into();
+    };
+    let r = consulta::ejecutar(index, raiz, &c);
+    if c.vista == Vista::Conteo {
+        return format!("<p>{}</p>", notas(r.total));
+    }
+    if r.total == 0 {
+        return "<p><em>Consulta: ninguna nota coincide</em></p>".into();
+    }
+    let tabla = c.vista == Vista::Tabla;
+    let mut out = if tabla {
+        "<table><thead><tr><th>Nota</th>".into()
+    } else {
+        String::from("<ul>")
+    };
+    if tabla {
+        for col in &c.columnas {
+            out.push_str(&format!("<th>{}</th>", esc(col)));
+        }
+        out.push_str("</tr></thead><tbody>");
+    }
+    for fila in r.filas {
+        out.push_str(if tabla { "<tr><td>" } else { "<li>" });
+        out.push_str(&format!(
+            "<a href=\"{}\">{}</a>",
+            esc(&href(&fila.path)),
+            esc(fila.path.file_name())
+        ));
+        if tabla {
+            out.push_str("</td>");
+            for valor in fila.valores {
+                out.push_str(&format!(
+                    "<td>{}</td>",
+                    esc(&valor
+                        .as_ref()
+                        .map(consulta::mostrar)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| "—".into()))
+                ));
+            }
+        }
+        if c.vista == Vista::Coincidencias {
+            out.push_str("<ul>");
+            for m in fila.coincidencias {
+                out.push_str(&format!("<li>{}: ", m.line));
+                let chars: Vec<char> = m.snippet.chars().collect();
+                let mut desde = 0;
+                for r in m.highlights {
+                    let (a, z) = (r.start.min(chars.len()), r.end.min(chars.len()));
+                    if a < desde || z <= a {
+                        continue;
+                    }
+                    out.push_str(&esc(&chars[desde..a].iter().collect::<String>()));
+                    out.push_str(&format!(
+                        "<strong>{}</strong>",
+                        esc(&chars[a..z].iter().collect::<String>())
+                    ));
+                    desde = z;
+                }
+                out.push_str(&esc(&chars[desde..].iter().collect::<String>()));
+                out.push_str("</li>");
+            }
+            if fila.mas > 0 {
+                out.push_str(&format!("<li>… y {} más</li>", fila.mas));
+            }
+            out.push_str("</ul>");
+        }
+        out.push_str(if tabla { "</tr>" } else { "</li>" });
+    }
+    out.push_str(if tabla { "</tbody></table>" } else { "</ul>" });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

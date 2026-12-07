@@ -309,6 +309,7 @@ pub fn generado_html(
     cuerpo: &str,
     texto: &str,
     index: Option<&orbital_vault::SearchIndex>,
+    raiz: Option<&Path>,
     href: &dyn Fn(&orbital_vault::RelPath) -> String,
 ) -> Option<String> {
     let esc = |t: &str| {
@@ -329,11 +330,15 @@ pub fn generado_html(
         "toc" | "table-of-contents" | "tabla-de-contenidos" => {
             let o =
                 orbital_vault::toc::parse_options_with(cuerpo, toc_defaults().options()).ok()?;
-            let doc = orbital_vault::render::render_markdown(texto);
-            let h = headings_flat(&doc.blocks);
+            let h = if orbital_vault::html_edit::body_range(texto).is_some() {
+                orbital_vault::html_text::encabezados(texto)
+            } else {
+                headings_flat(&orbital_vault::render::render_markdown(texto).blocks)
+            };
             let pares: Vec<(u8, &str)> = h.iter().map(|(n, t)| (*n, t.as_str())).collect();
             Some(orbital_vault::toc::html(&o, &pares))
         }
+        "consulta" => Some(super::consulta::html_bloque(cuerpo, index, raiz, href)),
         "dataview" | "dv" => super::dataview::html_bloque(cuerpo, index, href),
         _ => None,
     }

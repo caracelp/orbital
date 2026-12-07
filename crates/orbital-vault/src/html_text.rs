@@ -159,6 +159,42 @@ pub fn html_text(source: &str) -> String {
     out
 }
 
+/// Encabezados visibles del cuerpo HTML, sin interpretar código ni scripts.
+pub fn encabezados(source: &str) -> Vec<(u8, String)> {
+    let cuerpo = body_range(source).unwrap_or(0..source.len());
+    let mut abiertos = None;
+    let mut code = 0usize;
+    let mut out = Vec::new();
+    for t in tags(source, cuerpo.start).take_while(|t| t.range.start < cuerpo.end) {
+        match t.name.as_str() {
+            "pre" | "code" => code += 1,
+            "/pre" | "/code" => code = code.saturating_sub(1),
+            _ => {}
+        }
+        if code > 0 {
+            continue;
+        }
+        if t.name.len() == 2
+            && t.name.starts_with('h')
+            && let Ok(n @ 1..=6) = t.name[1..].parse::<u8>()
+        {
+            abiertos = Some((n, t.range.end));
+        }
+        if let Some((n, start)) = abiertos
+            && t.name == format!("/h{n}")
+        {
+            out.push((
+                n,
+                html_text(&format!("<body>{}</body>", &source[start..t.range.start]))
+                    .trim()
+                    .to_owned(),
+            ));
+            abiertos = None;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

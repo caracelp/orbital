@@ -264,7 +264,14 @@ impl Window {
         };
         let generado = |lang: &str, cuerpo: &str| {
             let idx = indice.as_ref().and_then(|i| i.read().ok());
-            crate::editor::reader::generado_html(lang, cuerpo, text, idx.as_deref(), &href)
+            crate::editor::reader::generado_html(
+                lang,
+                cuerpo,
+                text,
+                idx.as_deref(),
+                vault.as_ref().map(|v| v.root()),
+                &href,
+            )
         };
         let medios = crate::export::Medios {
             carpeta,
