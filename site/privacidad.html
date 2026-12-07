@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Política de privacidad · Orbital</title>
-<meta name="description" content="Orbital no recoge ni envía datos a nadie. La única conexión con terceros es la sincronización opcional con tu propio Google Drive.">
+<meta name="description" content="Orbital no recoge ni envía datos a nadie. Solo se conecta a terceros si vos lo activás: la sincronización con tu propio Google Drive o la descarga del modelo de Notas parecidas.">
 <meta name="theme-color" content="#fffafc" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
@@ -28,13 +28,15 @@
 </header>
 <main id="contenido" class="contenedor">
 <h1>Política de privacidad</h1>
-<p class="fecha">Vigente desde el 22 de noviembre de 2026.</p>
+<p class="fecha">Vigente desde el 22 de noviembre de 2026. Actualizada el 7 de diciembre de 2026
+(descarga opcional del modelo de Notas parecidas).</p>
 
 <div class="nota">
 <p><strong>En resumen:</strong> Orbital no recoge, no guarda en servidores y no envía a nadie
 ningún dato tuyo. No tiene cuentas, ni analíticas, ni telemetría, ni servidores propios. Tus notas
-quedan en tu computadora. La única conexión con un tercero es la sincronización
-<strong>opcional</strong> con <strong>tu propio</strong> Google Drive, que activás vos.</p>
+quedan en tu computadora. Las únicas conexiones con terceros son <strong>opcionales</strong> y
+las activás vos: la sincronización con <strong>tu propio</strong> Google Drive y la descarga del
+modelo de Notas parecidas.</p>
 </div>
 
 <h2>Quién es responsable</h2>
@@ -53,6 +55,9 @@ privado</a> del repositorio.</p>
   búsquedas, listas).</li>
   <li><strong>Su configuración</strong> (bóvedas recientes, tamaño de la ventana, preferencias),
   en <code>~/.config/orbital/</code>, y una caché en <code>~/.cache/orbital/</code>.</li>
+  <li>Si activaste el modelo de significado de Notas parecidas, <strong>el modelo
+  descargado</strong> en <code>~/.local/share/orbital/modelos/</code> y los vectores de tus notas
+  en <code>~/.cache/orbital/conexiones/</code>. Los dos se pueden borrar desde Preferencias.</li>
   <li>Si usás Google Drive, <strong>el estado de la sincronización</strong> en
   <code>~/.local/state/orbital/</code> y <strong>las credenciales</strong> en el llavero del
   sistema (ver más abajo).</li>
@@ -70,6 +75,11 @@ pediste:</p>
   un archivo, la muestra dentro de la app. La conexión va directo de tu computadora a ese sitio,
   con una sesión efímera: no quedan cookies ni caché en el disco. Lo que ese sitio registre de la
   visita depende de su propia política.</li>
+  <li><strong>Modelo de Notas parecidas</strong>: si activás «Usar modelo de significado» en
+  Preferencias y lo confirmás, Orbital descarga una sola vez de Hugging Face los archivos públicos
+  del modelo <code>blink-multilingual-64M-int8</code> (76 MB). Es un pedido común de archivos, sin
+  cuenta ni cookies: no se envía nada de tus notas. Lo que Hugging Face registre de la descarga
+  depende de su propia política. Después, el modelo trabaja sin conexión.</li>
   <li><strong>Enlaces</strong>: al hacer clic en un enlace externo, se abre en tu navegador.</li>
 </ul>
 <p>Las notas HTML se muestran con todas las cargas externas bloqueadas y sin ejecutar su

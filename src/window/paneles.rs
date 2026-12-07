@@ -41,6 +41,11 @@ impl Window {
             self.refresh_panel_falacias();
             return;
         }
+        // Notas parecidas (080): las pide en otro hilo.
+        if i.panel.modo() == "parecidas" {
+            self.refresh_panel_parecidas();
+            return;
+        }
         let Some(entry) = i.current_entry.borrow().clone() else {
             i.panel.set_nota(None);
             i.panel

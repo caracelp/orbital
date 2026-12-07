@@ -115,6 +115,23 @@ impl Window {
                 w.0.panel.mostrar_falacias();
                 w.refresh_panel_falacias();
             }),
+            simple("panel-parecidas", |w| {
+                w.0.right_split.set_show_sidebar(true);
+                w.0.panel.mostrar_parecidas();
+                w.refresh_panel_parecidas();
+            }),
+            simple("buscar-por-significado", |w| w.buscar_por_significado()),
+            simple("parecidas-seccion", |w| {
+                w.0.right_split.set_show_sidebar(true);
+                w.0.panel.mostrar_parecidas();
+                // Después de las preferencias, para que el alcance guardado no lo pise.
+                w.con_preferencias_parecidas(|w| {
+                    if let Some(p) = w.0.panel.parecidas() {
+                        p.elegir_seccion();
+                    }
+                    w.refresh_panel_parecidas();
+                });
+            }),
             simple("insertar-argumento", |w| {
                 w.0.code_editor.insertar_bloque_argumento();
                 w.refresh_panel_falacias();
@@ -522,6 +539,7 @@ impl Window {
         app.set_accels_for_action("win.galeria-lateral", &["<Control><Alt>g"]);
         app.set_accels_for_action("win.panel-poesia", &["<Control><Alt>l"]);
         app.set_accels_for_action("win.panel-logica", &["<Control><Alt>a"]);
+        app.set_accels_for_action("win.panel-parecidas", &["<Control><Alt>k"]);
         app.set_accels_for_action("win.ver-flashcards", &["<Control><Alt>r"]);
         app.set_accels_for_action("win.journal", &["<Control><Alt>d"]);
         app.set_accels_for_action("win.archive", &["<Control><Shift>a"]);
@@ -606,6 +624,10 @@ impl Window {
         section.add(adw::ShortcutsItem::new(
             "Galería de la nota en la barra derecha",
             "<Control><Alt>g",
+        ));
+        section.add(adw::ShortcutsItem::new(
+            "Notas parecidas en la barra derecha",
+            "<Control><Alt>k",
         ));
         section.add(adw::ShortcutsItem::new(
             "Poesía y Rap en la barra derecha",
@@ -1010,6 +1032,24 @@ impl Window {
             false,
         ),
         (
+            "Notas parecidas a la abierta",
+            "panel-parecidas",
+            Some("Ctrl+Alt+K"),
+            false,
+        ),
+        (
+            "Notas parecidas a esta sección",
+            "parecidas-seccion",
+            None,
+            false,
+        ),
+        (
+            "Buscar por significado…",
+            "buscar-por-significado",
+            None,
+            false,
+        ),
+        (
             "Insertar bloque de argumento (```argumento)",
             "insertar-argumento",
             None,
@@ -1215,6 +1255,7 @@ impl Window {
                     this.0.code_editor.refrescar_manijas();
                     this.0.code_editor.reanalizar_ortografia();
                     this.0.code_editor.render_now();
+                    this.recargar_parecidas();
                 }
             },
             move |r| {

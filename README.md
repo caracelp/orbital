@@ -133,6 +133,12 @@ servidor. Abre una bóveda de 5000 notas en menos de medio segundo en una comput
   `tag:`, `path:`, `file:`, `line:`, `section:` y `[clave:valor]`; búsquedas guardadas.
 - **Selector rápido** (`Ctrl+P`), **paleta de comandos** (`Ctrl+Mayús+P`), pestañas que recuerdan
   la vista y la posición, **Favoritos** y listas **Guardados**.
+- **Notas parecidas** (`Ctrl+Alt+K`): en la barra derecha, las notas que más se parecen a la
+  abierta o a la sección donde está el cursor, con su extracto. Desde cada una podés insertar un
+  enlace o agregar una conexión con tipo. **Buscar por significado** encuentra notas a partir de una
+  frase. Funciona sin red, por palabras en común. Si querés, en Preferencias podés descargar una
+  vez un modelo de significado (76 MB) que encuentra también lo que se dice con otras palabras.
+  Más en [docs/notas-parecidas.md](docs/notas-parecidas.md).
 
 ### Google Drive (opcional)
 
@@ -241,4 +247,5 @@ Orbital no recoge datos ni tiene servidores. Detalles en la
 
 [GPL-3.0-or-later](LICENSE). PDF.js (en `assets/pdfjs/`) se distribuye bajo su licencia
 Apache-2.0 y las fuentes KaTeX (en `crates/orbital-formulas/fuentes-katex/`), bajo la SIL Open
-Font License 1.1.
+Font License 1.1. El modelo opcional de Notas parecidas no viene con Orbital: se descarga aparte y
+tiene licencia MIT (ver [docs/notas-parecidas.md](docs/notas-parecidas.md)).

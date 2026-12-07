@@ -27,6 +27,7 @@ mod medir_arranque;
 mod onstage;
 mod open_dialog;
 mod panel_derecho;
+mod parecidas_panel;
 mod pestanas;
 mod pie_boveda;
 mod poesia_panel;

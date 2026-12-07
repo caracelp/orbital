@@ -74,6 +74,20 @@ pub struct AppState {
     pub indice: orbital_vault::indice::IndiceDefaults,
     /// Colores propios para texto y resaltado `{nombre:texto}` (063): `(nombre, "#rrggbb")`.
     pub text_colors: Vec<(String, String)>,
+    /// Notas parecidas (080).
+    pub parecidas: Parecidas,
+}
+
+/// Preferencias de Notas parecidas (080): `parecidas_modelo`, `parecidas_excluir` y
+/// `parecidas_alcance`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Parecidas {
+    /// Usar el modelo de significado (apagado por defecto).
+    pub modelo: bool,
+    /// Carpetas excluidas, como en ` ```indice ` (036).
+    pub excluir: Vec<String>,
+    /// Último alcance del panel: por sección (`true`) o nota entera.
+    pub por_seccion: bool,
 }
 
 fn state_file() -> PathBuf {
@@ -225,6 +239,7 @@ impl AppState {
         });
         let toc = toc_from(&entries);
         let indice = indice_from(&entries);
+        let parecidas = parecidas_from(&entries);
         let text_colors = match find(&entries, "text_colors").map(|e| &e.value) {
             Some(PropValue::Map(pairs)) => pairs
                 .iter()
@@ -265,6 +280,7 @@ impl AppState {
             toc,
             indice,
             text_colors,
+            parecidas,
         }
     }
 
@@ -412,6 +428,7 @@ impl AppState {
         }
         toc_entries(&self.toc, &mut entries);
         indice_entries(&self.indice, &mut entries);
+        parecidas_entries(&self.parecidas, &mut entries);
         if !self.text_colors.is_empty() {
             let pairs = self
                 .text_colors
@@ -507,6 +524,46 @@ fn indice_entries(
     }
 }
 
+fn parecidas_from(entries: &[orbital_vault::props::PropEntry]) -> Parecidas {
+    let si = |k: &str| {
+        find(entries, k).is_some_and(|e| match &e.value {
+            PropValue::Bool(b) => *b,
+            PropValue::Text(s) => s == "true",
+            _ => false,
+        })
+    };
+    let excluir = match find(entries, "parecidas_excluir").map(|e| &e.value) {
+        Some(PropValue::List(items)) => items
+            .iter()
+            .filter_map(PropValue::as_text)
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    };
+    Parecidas {
+        modelo: si("parecidas_modelo"),
+        excluir,
+        por_seccion: find(entries, "parecidas_alcance")
+            .and_then(|e| e.value.as_text())
+            .is_some_and(|s| s == "seccion"),
+    }
+}
+
+fn parecidas_entries(p: &Parecidas, entries: &mut Vec<(&'static str, PropValue)>) {
+    if p.modelo {
+        entries.push(("parecidas_modelo", PropValue::Bool(true)));
+    }
+    if !p.excluir.is_empty() {
+        entries.push((
+            "parecidas_excluir",
+            PropValue::List(p.excluir.iter().cloned().map(PropValue::Text).collect()),
+        ));
+    }
+    if p.por_seccion {
+        entries.push(("parecidas_alcance", PropValue::Text("seccion".into())));
+    }
+}
+
 /// Escribe solo lo que difiere del valor de fábrica.
 fn toc_entries(
     toc: &orbital_vault::toc::TocDefaults,
@@ -569,6 +626,27 @@ mod tests {
                 .contains("line_numbers: false")
         );
         let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Las preferencias de Notas parecidas (080) van y vuelven; las de fábrica no se escriben.
+    #[test]
+    fn parecidas_roundtrip() {
+        let dir =
+            std::env::temp_dir().join(format!("orbital-state-parecidas-{}", std::process::id()));
+        let file = dir.join("estado.yaml");
+        AppState::default().save_to(&file).unwrap();
+        assert!(!fs::read_to_string(&file).unwrap().contains("parecidas_"));
+        let s = AppState {
+            parecidas: Parecidas {
+                modelo: true,
+                excluir: vec!["plantillas".into(), "Diario/viejo".into()],
+                por_seccion: true,
+            },
+            ..AppState::default()
+        };
+        s.save_to(&file).unwrap();
+        assert_eq!(AppState::load_from(&file).parecidas, s.parecidas);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Los valores por defecto de la tabla de contenidos (035) van y vuelven; los de fábrica no

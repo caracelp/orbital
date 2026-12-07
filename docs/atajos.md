@@ -17,6 +17,7 @@ también están en la **paleta de comandos** (`Ctrl+Mayús+P`).
 | Mostrar u ocultar la barra izquierda / derecha | `Ctrl+[` / `Ctrl+]` |
 | Mostrar u ocultar los retroenlaces | `Ctrl+Mayús+B` |
 | Galería de la nota en la barra derecha | `Ctrl+Alt+G` |
+| Notas parecidas en la barra derecha | `Ctrl+Alt+K` |
 | Preferencias | `Ctrl+,` |
 | Atajos de teclado | `Ctrl+?` |
 

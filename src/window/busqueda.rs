@@ -12,6 +12,7 @@ impl Window {
         let generation = i.search_gen.get() + 1;
         i.search_gen.set(generation);
         *i.search_index.borrow_mut() = None;
+        i.parecidas.reiniciar();
         i.search_panel.set_search_index(None);
         i.code_editor.set_search_index(None);
 
@@ -77,6 +78,7 @@ impl Window {
                 this.apply_tag_snapshot(snapshot);
                 this.refrescar_iconos_ui();
                 this.drain_search_updates();
+                this.refresh_panel_parecidas();
             }
         });
     }
@@ -99,6 +101,7 @@ impl Window {
             return;
         };
         let updates = std::mem::take(&mut *i.search_updates.borrow_mut());
+        let motor = i.parecidas.motor();
         let generation = i.search_gen.get();
         i.search_updating.set(true);
         let this = self.clone();
@@ -114,12 +117,15 @@ impl Window {
                     })
                     .collect();
                 let mut idx = index.write().ok()?;
+                let mut cambios = Vec::with_capacity(texts.len());
                 for (path, text) in texts {
                     match text {
                         Some(t) => idx.update_file(&vault, &path, &t),
                         None => idx.remove_file(&path),
                     }
+                    cambios.push(path);
                 }
+                super::parecidas::actualizar_motor(&motor, &idx, &cambios);
                 Some(crate::tag_panel::TagSnapshot::from_index(&idx))
             })
             .await

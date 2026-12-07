@@ -390,6 +390,61 @@ pub fn insertar_parte_opcional(
     (nuevo, linea)
 }
 
+/// Renglón de una conexión con tipo (049): `- tipo:: [[destino]]`, con ` — motivo` si lo hay.
+pub fn renglon_conexion(tipo: &str, destino: &str, motivo: Option<&str>) -> String {
+    let mut r = format!("- {}:: [[{destino}]]", tipo.trim());
+    if let Some(m) = motivo.map(str::trim).filter(|m| !m.is_empty()) {
+        r.push_str(" — ");
+        r.push_str(m);
+    }
+    r
+}
+
+/// Dónde y qué escribir para agregar `renglon` a la parte Conexiones sin tocar el resto de la nota
+/// (080): al final de la parte si existe (ocupando un renglón vacío `- ` si lo hay), o una parte
+/// nueva al pie. Devuelve el rango de bytes a reemplazar (vacío si solo se inserta) y el texto.
+pub fn insercion_en_conexiones(
+    texto: &str,
+    id_sugerido: Option<&str>,
+    renglon: &str,
+) -> (Range<usize>, String) {
+    let conexiones = extraer_secciones_delimitadas(texto)
+        .into_iter()
+        .find(|s| s.tipo == TipoSeccionNota::Connections);
+    if let Some(s) = conexiones {
+        let contenido = &texto[s.rango_contenido.clone()];
+        let sin_fin = contenido.trim_end_matches(['\n', '\r']);
+        let ultimo_inicio = sin_fin.rfind('\n').map_or(0, |n| n + 1);
+        let ultimo = &sin_fin[ultimo_inicio..];
+        if ultimo.trim() == "-" {
+            let a = s.rango_contenido.start + ultimo_inicio;
+            return (a..a + ultimo.len(), renglon.to_owned());
+        }
+        let fin = s.rango_contenido.end;
+        let salto = if fin > s.rango_contenido.start && !texto[..fin].ends_with('\n') {
+            "\n"
+        } else {
+            ""
+        };
+        return (fin..fin, format!("{salto}{renglon}\n"));
+    }
+    let id = DiagnosticoTresPartes::analizar(texto, id_sugerido).id_nota;
+    let apertura = if id.is_empty() {
+        "<!-- connections -->".to_owned()
+    } else {
+        format!("<!-- connections {id} -->")
+    };
+    let antes = if texto.is_empty() || texto.ends_with("\n\n") {
+        ""
+    } else if texto.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    let fin = texto.len();
+    (fin..fin, format!("{antes}{apertura}\n{renglon}\n<!---->\n"))
+}
+
 /// Callbacks de la barra de estructura de la nota en la cabecera de la vista Lectura.
 pub struct AccionesTresPartes {
     /// Desplaza el editor a la línea (base 1) indicada.
@@ -849,5 +904,49 @@ $$\\frac{f(b)-f(a)}{b-a},\\qquad a\\ne b.$$\n\
         let w = construir_barra_tres_partes(&diag, &["Límites".to_owned()], false, acciones);
         assert!(w.has_css_class("orbital-tres-partes"));
         assert!(!estructurado.get());
+    }
+
+    fn aplicar(texto: &str, renglon: &str) -> String {
+        let (r, s) = insercion_en_conexiones(texto, Some("AP-007"), renglon);
+        let mut out = texto.to_owned();
+        out.replace_range(r, &s);
+        out
+    }
+
+    #[test]
+    fn agrega_conexion_a_parte_existente_o_nueva() {
+        let r = renglon_conexion("amplía", "Derivadas", Some(" agrega la regla "));
+        assert_eq!(r, "- amplía:: [[Derivadas]] — agrega la regla");
+        assert_eq!(
+            renglon_conexion("amplía", "X", Some("  ")),
+            "- amplía:: [[X]]"
+        );
+
+        let con = "# T\n\n<!-- connections AP-001 -->\n- [[Límites]]\n<!---->\n";
+        assert_eq!(
+            aplicar(con, &r),
+            "# T\n\n<!-- connections AP-001 -->\n- [[Límites]]\n- amplía:: [[Derivadas]] — agrega la regla\n<!---->\n"
+        );
+        // Un renglón vacío «- » se ocupa.
+        let vacio = "# T\n<!-- connections AP-001 -->\n## Conexiones\n\n- \n<!---->\n";
+        assert_eq!(
+            aplicar(vacio, "- [[A]]"),
+            "# T\n<!-- connections AP-001 -->\n## Conexiones\n\n- [[A]]\n<!---->\n"
+        );
+        // Sin parte: se crea al pie con el ID sugerido.
+        assert_eq!(
+            aplicar("# T\nTexto.", "- [[A]]"),
+            "# T\nTexto.\n\n<!-- connections AP-007 -->\n- [[A]]\n<!---->\n"
+        );
+        let nueva = aplicar("# T\nTexto.\n", &r);
+        let rel = orbital_vault::relaciones::relaciones(&nueva);
+        assert_eq!(rel.len(), 1, "{nueva}");
+        assert_eq!(rel[0].info.tipo, "amplía");
+        assert_eq!(rel[0].info.motivo.as_deref(), Some("agrega la regla"));
+        // La parte nueva vuelve a encontrarse (y se agrega en ella la segunda vez).
+        let dos = aplicar(&nueva, "- [[B]]");
+        assert_eq!(dos.matches("<!-- connections").count(), 1);
+        assert_eq!(orbital_vault::relaciones::relaciones(&dos).len(), 1);
+        assert!(dos.contains("- [[B]]\n<!---->"));
     }
 }

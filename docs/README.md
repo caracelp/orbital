@@ -3,6 +3,8 @@
 ## Para usar Orbital
 
 - [Atajos de teclado](atajos.md): la lista completa, por tema.
+- [Notas parecidas](notas-parecidas.md): sugerencias de notas relacionadas, búsqueda por
+  significado y el modelo opcional.
 - [Sincronizar con Google Drive](google-drive-proyecto.md): crear tu proyecto de Google Cloud
   (una sola vez, unos 15 minutos) y conectar la bóveda.
 
