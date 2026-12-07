@@ -6,6 +6,8 @@
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html::push_html};
 use std::ops::Range;
 
+mod citas;
+
 /// CSS de la página exportada: papel blanco, tipografía limpia, ancho de lectura.
 const ESTILOS: &str = "body{font-family:sans-serif;line-height:1.5;color:#1a1a1c;background:#ffffff;\
 max-width:860px;margin:2em auto;padding:0 1.5em}\
@@ -123,6 +125,8 @@ pub struct Medios<'a> {
     /// Los bloques generados (036): por lenguaje (`indice`, `toc`) y cuerpo, su HTML estático;
     /// `None` deja el bloque como código.
     pub generado: Option<&'a Generador<'a>>,
+    /// Índice de fuentes para citas y bibliografía; compartido por HTML y PDF.
+    pub indice: Option<&'a orbital_vault::SearchIndex>,
 }
 
 /// Arma el HTML estático de un bloque generado: lenguaje y cuerpo (036).
@@ -420,7 +424,8 @@ pub fn html_md_con(texto: &str, nombre_archivo: &str, medios: &Medios) -> String
         html_cuerpo.push_str(&orbital_vault::fichas::ficha_a_html(f, esq, &resolver_img));
         html_cuerpo.push('\n');
     }
-    html_cuerpo.push_str(&fragmento_html(cuerpo.as_ref(), medios));
+    let con_citas = citas::markdown(cuerpo.as_ref(), medios.indice, &props);
+    html_cuerpo.push_str(&fragmento_html(&con_citas, medios));
     pagina(&html_cuerpo, &titulo(texto, nombre_archivo))
 }
 
@@ -1131,7 +1136,8 @@ pub fn pagina(body: &str, titulo: &str) -> String {
     format!(
         "<!doctype html>\n<html lang=\"es\">\n<head>\n<meta charset=\"utf-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-<title>{titulo}</title>\n<style>{ESTILOS}{sintaxis}</style>\n</head>\n<body>\n{body}\n</body>\n</html>\n",
+<title>{titulo}</title>\n<style>{ESTILOS}{sintaxis}{citas_css}</style>\n</head>\n<body>\n{body}\n</body>\n</html>\n",
+        citas_css = citas::CSS,
         // Los colores del código (055), solo si hay código resaltado.
         sintaxis = if body.contains("<span class=\"sx-") {
             crate::resaltado::CSS_PAPEL
@@ -1142,7 +1148,7 @@ pub fn pagina(body: &str, titulo: &str) -> String {
 }
 
 /// HTML de una nota `.html`: el contenido tal cual (FR-3), con las fórmulas (050) dibujadas como
-/// SVG en el texto visible. Sin fórmulas, una copia exacta.
+/// SVG en el texto visible. También resuelve las citas cuando se dispone del índice.
 #[cfg(test)]
 pub fn html_passthrough(texto: &str) -> String {
     html_passthrough_con(texto, &Medios::default())
@@ -1190,7 +1196,7 @@ pub fn html_passthrough_con(texto: &str, medios: &Medios) -> String {
             });
         }
     }
-    out
+    citas::html(&out, medios.indice)
 }
 
 #[cfg(test)]
@@ -1205,6 +1211,7 @@ mod tests {
             Some(format!("<nav data-lang=\"{lang}\">{}</nav>", cuerpo.trim()))
         };
         let m = Medios {
+            indice: None,
             generado: Some(&f),
             ..Medios::default()
         };
@@ -1340,6 +1347,7 @@ mod tests {
         let nota = "# G\n\n```galeria\ncarpeta: fotos ñ\nlayout: masonry\n```\n";
         for reproducibles in [true, false] {
             let m = Medios {
+                indice: None,
                 reproducibles,
                 galeria: Some(&resolver),
                 ..Medios::default()
@@ -1358,6 +1366,7 @@ mod tests {
         // En una nota `.html`.
         let h = "<html><body><pre><code class=\"language-galeria\">carpeta: fotos ñ</code></pre></body></html>";
         let m = Medios {
+            indice: None,
             galeria: Some(&resolver),
             ..Medios::default()
         };
@@ -1377,6 +1386,7 @@ mod tests {
         let nota = "# C\n\n```media-slider\nautoplay: true\n![[a.png|Uno]]\n![[b.mp3]]\n![[falta.png]]\n```\n";
         let html = |reproducibles| {
             let m = Medios {
+                indice: None,
                 carpeta: Some(dir.clone()),
                 adjunto: None,
                 reproducibles,
@@ -1398,6 +1408,7 @@ mod tests {
         // Una nota `.html` con el bloque.
         let h = "<html><body><pre><code class=\"language-carrusel\">![[a.png]]</code></pre></body></html>";
         let m = Medios {
+            indice: None,
             carpeta: Some(dir.clone()),
             adjunto: None,
             reproducibles: true,
@@ -1421,6 +1432,7 @@ mod tests {
         let nota = "# M\n\n![[voz.mp3#t=1:30]]\n\nTexto ![video](clip%20ñ.mp4#t=5) fin.\n\n![[falta.ogg]]\n\n![](no.webm)\n\n```\n![[voz.mp3]]\n```\n";
         let html = |reproducibles| {
             let m = Medios {
+                indice: None,
                 carpeta: Some(dir.clone()),
                 adjunto: Some(&adjunto),
                 reproducibles,
@@ -1447,6 +1459,7 @@ mod tests {
         assert!(!out.contains("<img"), "{out}");
         let foto = |e: &str| (e == "foto.png").then(|| dir.join("foto.png"));
         let m = Medios {
+            indice: None,
             carpeta: None,
             adjunto: Some(&foto),
             reproducibles: true,
@@ -1465,6 +1478,7 @@ mod tests {
         );
         // Varios en un renglón, y uno entre texto (antes quedaban como texto).
         let m = Medios {
+            indice: None,
             carpeta: Some(dir.clone()),
             adjunto: Some(&adjunto),
             reproducibles: true,
@@ -1489,6 +1503,7 @@ mod tests {
         // Una nota `.html` con `![[voz.mp3]]` en el cuerpo.
         let h = "<html><head></head><body><p>Oí:</p><p>![[voz.mp3]]</p></body></html>";
         let m = Medios {
+            indice: None,
             carpeta: Some(dir.clone()),
             adjunto: Some(&adjunto),
             reproducibles: true,
