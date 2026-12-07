@@ -626,6 +626,10 @@ impl Window {
             "<Control><Alt>g",
         ));
         section.add(adw::ShortcutsItem::new(
+            "Notas parecidas en la barra derecha",
+            "<Control><Alt>k",
+        ));
+        section.add(adw::ShortcutsItem::new(
             "Poesía y Rap en la barra derecha",
             "<Control><Alt>l",
         ));

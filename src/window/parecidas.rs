@@ -694,7 +694,10 @@ impl Window {
             .unwrap_or_default();
         let tipos = crate::editor::completion::base_relation_types(&usados);
         let modelo = gtk::StringList::new(&tipos.iter().map(String::as_str).collect::<Vec<_>>());
-        let tipo = gtk::DropDown::builder()
+        // Filas con título visible: el lector de pantalla anuncia «Tipo» y «Motivo» además del
+        // valor (un `GtkDropDown` suelto solo anuncia el valor elegido).
+        let tipo = adw::ComboRow::builder()
+            .title("Tipo")
             .model(&modelo)
             .enable_search(true)
             .expression(gtk::PropertyExpression::new(
@@ -703,15 +706,13 @@ impl Window {
                 "string",
             ))
             .build();
-        tipo.update_property(&[gtk::accessible::Property::Label("Tipo de conexión")]);
-        let motivo = gtk::Entry::builder()
-            .placeholder_text("Motivo (opcional)")
+        let motivo = adw::EntryRow::builder()
+            .title("Motivo (opcional)")
             .activates_default(true)
             .build();
-        motivo.update_property(&[gtk::accessible::Property::Label("Motivo")]);
-        let caja = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
+        let caja = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
             .build();
         caja.append(&tipo);
         caja.append(&motivo);

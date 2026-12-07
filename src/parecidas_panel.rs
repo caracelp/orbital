@@ -295,7 +295,7 @@ impl ListaSugerencias {
         self.llenar(v);
     }
 
-    fn menu(&self, indice: usize) -> gtk::MenuButton {
+    fn menu(&self, indice: usize, titulo: &str) -> gtk::MenuButton {
         let caja = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .build();
@@ -343,7 +343,10 @@ impl ListaSugerencias {
             .popover(&pop)
             .css_classes(["flat", "circular"])
             .build();
-        m.update_property(&[gtk::accessible::Property::Label("Más acciones")]);
+        // Con el título: al recorrer los botones, cada uno dice de qué nota es.
+        m.update_property(&[gtk::accessible::Property::Label(&format!(
+            "Más acciones de «{titulo}»"
+        ))]);
         m
     }
 
@@ -354,7 +357,8 @@ impl ListaSugerencias {
         }
         let con_menu = i.al_accion.borrow().is_some();
         for (n, s) in v.iter().enumerate() {
-            i.lista.append(&fila(s, con_menu.then(|| self.menu(n))));
+            i.lista
+                .append(&fila(s, con_menu.then(|| self.menu(n, &s.titulo))));
         }
         *i.sugerencias.borrow_mut() = v;
         i.paginas.set_visible_child_name("lista");
@@ -456,7 +460,9 @@ impl PanelParecidas {
             .group(&nota)
             .build();
         nota.set_active(true);
+        // Con rol de grupo: en un `GtkBox` genérico, AT-SPI descarta la etiqueta.
         let alcance = gtk::Box::builder()
+            .accessible_role(gtk::AccessibleRole::Group)
             .css_classes(["linked"])
             .halign(gtk::Align::Start)
             .build();
