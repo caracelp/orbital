@@ -103,19 +103,150 @@ fn casos_apa() {
 }
 
 #[test]
-#[ignore = "T022: Chicago todavía no está"]
+
 fn casos_chicago() {
     comprobar(Estilo::ChicagoAutorFecha, "chicago");
 }
 
 #[test]
-#[ignore = "T023: MLA todavía no está"]
+
 fn casos_mla() {
     comprobar(Estilo::Mla9, "mla");
 }
 
 #[test]
-#[ignore = "T024: Vancouver todavía no está"]
+
 fn casos_vancouver() {
     comprobar(Estilo::Vancouver, "vancouver");
+}
+
+/// Cita varias fuentes en una nota y devuelve las citas y la bibliografía en Markdown.
+fn nota(estilo: Estilo, texto: &str) -> (Vec<String>, Vec<String>) {
+    let mut notas = fuentes();
+    // Dos «Pérez, Ana» de 2020 para la desambiguación, y una con siete autores.
+    let extra = |clave: &str, titulo: &str, autores: &[&str]| {
+        let mut v: Vec<(String, PropValue)> = vec![
+            ("type".into(), PropValue::Text("fuente".into())),
+            ("citekey".into(), PropValue::Text(clave.into())),
+            ("csl-type".into(), PropValue::Text("book".into())),
+            ("title".into(), PropValue::Text(titulo.into())),
+            ("issued".into(), PropValue::Text("2020".into())),
+            ("publisher".into(), PropValue::Text("Ediciones".into())),
+        ];
+        v.push((
+            "author".into(),
+            PropValue::List(
+                autores
+                    .iter()
+                    .map(|a| PropValue::Text((*a).into()))
+                    .collect(),
+            ),
+        ));
+        (RelPath::new(&format!("wiki/{clave}.md")).unwrap(), v)
+    };
+    notas.push(extra("perezb", "Zeta", &["Pérez, Ana"]));
+    notas.push(extra("pereza", "Alfa", &["Pérez, Ana"]));
+    notas.push(extra(
+        "muchos",
+        "Muchos",
+        &[
+            "Uno, A",
+            "Dos, B",
+            "Tres, C",
+            "Cuatro, D",
+            "Cinco, E",
+            "Seis, F",
+            "Siete, G",
+        ],
+    ));
+    let catalogo = Catalogo::desde_notas(notas.iter().map(|(r, v)| (r, v.as_slice())), 0);
+    let citas: Vec<_> = orbital_vault::citas::buscar(texto)
+        .into_iter()
+        .map(|(_, c)| c)
+        .collect();
+    let refs: Vec<_> = citas.iter().collect();
+    let p = procesar(&refs, &catalogo, estilo);
+    let citas = p
+        .citas
+        .iter()
+        .map(|c| match c {
+            ResultadoCita::Formateada(t) => t.a_markdown(),
+            ResultadoCita::NoEncontrada { texto, .. } => format!("??{texto}"),
+        })
+        .collect();
+    let bib = p
+        .bibliografia
+        .iter()
+        .map(|e| match e.numero {
+            Some(n) => format!("{n}. {}", e.texto.a_markdown()),
+            None => e.texto.a_markdown(),
+        })
+        .collect();
+    (citas, bib)
+}
+
+#[test]
+fn desambiguacion_mismo_autor_y_anio() {
+    let (c, b) = nota(Estilo::Apa7, "[@perezb] y [@pereza]");
+    assert_eq!(c, ["(Pérez, 2020b)", "(Pérez, 2020a)"]);
+    assert!(b[0].starts_with("Pérez, A. (2020a). *Alfa*"), "{b:?}");
+    assert!(b[1].starts_with("Pérez, A. (2020b). *Zeta*"), "{b:?}");
+}
+
+#[test]
+fn grupos_narrativas_y_no_encontradas() {
+    let texto = "[@perez2020; @kafka1985] @kafka1985 [@nada]";
+    let (c, _) = nota(Estilo::Apa7, texto);
+    assert_eq!(
+        c,
+        [
+            "(Kafka, 1985; Pérez et al., 2020)",
+            "Kafka (1985)",
+            "??[@nada]"
+        ]
+    );
+    let (c, b) = nota(Estilo::Vancouver, texto);
+    assert_eq!(c, ["[1,2]", "Kafka [2]", "??[@nada]"]);
+    assert!(b[0].starts_with("1. Pérez A"), "{b:?}");
+    let (c, _) = nota(Estilo::ChicagoAutorFecha, "@kafka1985");
+    assert_eq!(c, ["Kafka (1985)"]);
+    let (c, _) = nota(Estilo::Mla9, "@kafka1985");
+    assert_eq!(c, ["Kafka"]);
+    let (c, _) = nota(
+        Estilo::Vancouver,
+        "[@kafka1985] [@perez2020] [@lida2010] [@kafka1985; @perez2020; @lida2010; @oms2022]",
+    );
+    assert_eq!(c[3], "[1-4]");
+}
+
+#[test]
+fn muchos_autores() {
+    let (c, b) = nota(Estilo::Apa7, "[@muchos]");
+    assert_eq!(c, ["(Uno et al., 2020)"]);
+    assert!(
+        b[0].starts_with(
+            "Uno, A., Dos, B., Tres, C., Cuatro, D., Cinco, E., Seis, F. y Siete, G. (2020)"
+        ),
+        "{b:?}"
+    );
+    let (_, b) = nota(Estilo::Mla9, "[@muchos]");
+    assert!(b[0].starts_with("Uno, A, et al."), "{b:?}");
+    let (_, b) = nota(Estilo::Vancouver, "[@muchos]");
+    assert!(
+        b[0].starts_with("1. Uno A, Dos B, Tres C, Cuatro D, Cinco E, Seis F, et al."),
+        "{b:?}"
+    );
+    let (c, _) = nota(Estilo::ChicagoAutorFecha, "[@muchos, p. 4]");
+    assert_eq!(c, ["(Uno et al. 2020, 4)"]);
+}
+
+#[test]
+fn prefijo_sufijo_y_sin_autor() {
+    let (c, _) = nota(
+        Estilo::Apa7,
+        "[véase @perez2020, cap. 2] [-@kafka1985, pp. 3-5]",
+    );
+    assert_eq!(c, ["(véase Pérez et al., 2020, cap. 2)", "(1985, pp. 3–5)"]);
+    let (c, _) = nota(Estilo::Vancouver, "[véase @perez2020, cap. 2]");
+    assert_eq!(c, ["[véase 1, cap. 2]"]);
 }
