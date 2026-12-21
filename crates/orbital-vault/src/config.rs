@@ -35,7 +35,17 @@ pub struct VaultConfig {
     pub actor: Option<String>,
     /// Si debe preguntar antes de crear notas pendientes al hacer clic en un enlace inexistente.
     pub ask_create_missing_notes: bool,
+    /// Carpeta donde Garden crea las obras de Medios (082): `garden.medios`. `None` = la de
+    /// fábrica, [`GARDEN_MEDIOS`].
+    pub garden_medios: Option<String>,
+    /// Carpeta donde Garden crea las listas de Medios (082): `garden.listas`.
+    pub garden_listas: Option<String>,
 }
+
+/// Carpeta de fábrica de las obras de Medios (082).
+pub const GARDEN_MEDIOS: &str = "wiki/garden/medios";
+/// Carpeta de fábrica de las listas de Medios (082).
+pub const GARDEN_LISTAS: &str = "wiki/garden/listas";
 
 impl Default for VaultConfig {
     fn default() -> Self {
@@ -45,6 +55,8 @@ impl Default for VaultConfig {
             journal_name: "AAAA-MM-DD".to_owned(),
             actor: None,
             ask_create_missing_notes: true,
+            garden_medios: None,
+            garden_listas: None,
         }
     }
 }
@@ -96,7 +108,29 @@ impl VaultConfig {
                 _ => {}
             }
         }
+        if let Some(PropValue::Map(garden)) = find(entries, "garden").map(|e| &e.value) {
+            let carpeta = |clave: &str| {
+                garden
+                    .iter()
+                    .find(|(k, _)| k == clave)
+                    .and_then(|(_, v)| v.as_text())
+                    .map(|t| t.trim().trim_matches('/').to_owned())
+                    .filter(|t| !t.is_empty())
+            };
+            c.garden_medios = carpeta("medios");
+            c.garden_listas = carpeta("listas");
+        }
         c
+    }
+
+    /// Carpeta de las obras de Medios (082), la configurada o la de fábrica.
+    pub fn carpeta_medios(&self) -> &str {
+        self.garden_medios.as_deref().unwrap_or(GARDEN_MEDIOS)
+    }
+
+    /// Carpeta de las listas de Medios (082), la configurada o la de fábrica.
+    pub fn carpeta_listas(&self) -> &str {
+        self.garden_listas.as_deref().unwrap_or(GARDEN_LISTAS)
     }
 
     /// Guarda la configuración en `.orbital/config.yaml` (creando `.orbital/` si hace falta), de
@@ -127,6 +161,16 @@ impl VaultConfig {
         if let Some(a) = &self.actor {
             entries.push(("actor", PropValue::Text(a.clone())));
         }
+        let mut garden = Vec::new();
+        if let Some(m) = &self.garden_medios {
+            garden.push(("medios".to_owned(), PropValue::Text(m.clone())));
+        }
+        if let Some(l) = &self.garden_listas {
+            garden.push(("listas".to_owned(), PropValue::Text(l.clone())));
+        }
+        if !garden.is_empty() {
+            entries.push(("garden", PropValue::Map(garden)));
+        }
         emit::document(&entries, LineEnding::Lf)
     }
 }
@@ -144,5 +188,27 @@ mod tests {
         };
         let entries = yaml::parse_block(&c.to_yaml()).unwrap();
         assert_eq!(VaultConfig::from_entries(&entries), c);
+    }
+
+    #[test]
+    fn carpetas_de_garden() {
+        let c = VaultConfig::default();
+        assert_eq!(c.carpeta_medios(), GARDEN_MEDIOS);
+        assert_eq!(c.carpeta_listas(), GARDEN_LISTAS);
+        assert!(!c.to_yaml().contains("garden"));
+        let c = VaultConfig {
+            garden_medios: Some("wiki/cosas/medios".into()),
+            ..VaultConfig::default()
+        };
+        let entries = yaml::parse_block(&c.to_yaml()).unwrap();
+        let leida = VaultConfig::from_entries(&entries);
+        assert_eq!(leida, c);
+        assert_eq!(leida.carpeta_medios(), "wiki/cosas/medios");
+        assert_eq!(leida.carpeta_listas(), GARDEN_LISTAS);
+        let entries =
+            yaml::parse_block("garden:\n  medios: /otra/medios/\n  listas: \"\"\n").unwrap();
+        let c = VaultConfig::from_entries(&entries);
+        assert_eq!(c.carpeta_medios(), "otra/medios");
+        assert_eq!(c.carpeta_listas(), GARDEN_LISTAS);
     }
 }

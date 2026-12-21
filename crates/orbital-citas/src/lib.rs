@@ -10,7 +10,8 @@ pub mod estilos;
 pub mod fecha;
 pub mod fuente;
 pub mod importar;
-pub mod orden;
+/// El orden alfabético español vive en `orbital-vault` (082); se reexporta para no tocar sus usos.
+pub use orbital_vault::orden;
 pub mod paginas;
 pub mod persona;
 pub mod procesar;

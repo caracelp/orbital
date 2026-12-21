@@ -474,3 +474,46 @@ fn search_combined_tag_path_file_props_and_content() {
     let res = index.search(&vault, &q, &SearchOptions::default());
     assert_eq!(res.total_notes, 0);
 }
+
+/// 082: la generación de Garden sube solo con obras y listas de medios.
+#[test]
+fn generacion_garden_solo_con_obras_y_listas() {
+    let tmp = TempDir::new("garden-gen");
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("wiki")).unwrap();
+    std::fs::write(root.join("wiki/comun.md"), "# Común\n").unwrap();
+    let obra = "---\ntype: obra\nmedio: libro\ntitle: Drácula\n---\n";
+    std::fs::write(root.join("wiki/obra.md"), obra).unwrap();
+    let vault = orbital_vault::open(root).unwrap();
+    let mut idx = SearchIndex::build(&vault);
+    let p = |s: &str| RelPath::new(s).unwrap();
+    assert!(idx.doc(&p("wiki/obra.md")).unwrap().es_obra());
+
+    let g = idx.generacion_garden();
+    idx.update_file(&vault, &p("wiki/comun.md"), "# Común\n\nOtro texto.\n");
+    assert_eq!(idx.generacion_garden(), g, "una nota común no la sube");
+
+    idx.update_file(
+        &vault,
+        &p("wiki/obra.md"),
+        &obra.replace("Drácula", "Carmilla"),
+    );
+    let g2 = idx.generacion_garden();
+    assert_ne!(g2, g, "cambiar una obra la sube");
+
+    idx.update_file(&vault, &p("wiki/obra.md"), "---\ntype: nota\n---\n");
+    let g3 = idx.generacion_garden();
+    assert_ne!(g3, g2, "dejar de ser obra la sube");
+
+    let lista = "---\ntipo: lista-medios\ntitle: Terror\n---\n";
+    idx.update_file(&vault, &p("wiki/lista.md"), lista);
+    assert!(idx.doc(&p("wiki/lista.md")).unwrap().es_lista_medios());
+    let g4 = idx.generacion_garden();
+    assert_ne!(g4, g3, "una lista nueva (con el alias `tipo`) la sube");
+
+    idx.remove_file(&p("wiki/lista.md"));
+    assert_ne!(idx.generacion_garden(), g4, "quitar una lista la sube");
+    let g5 = idx.generacion_garden();
+    idx.remove_file(&p("wiki/comun.md"));
+    assert_eq!(idx.generacion_garden(), g5);
+}

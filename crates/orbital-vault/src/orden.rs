@@ -1,5 +1,6 @@
-//! Orden alfabético en español (081, research R8): sin distinguir tildes ni mayúsculas, con la
-//! «ñ» después de la «n», y la forma sin tilde antes que la con tilde cuando el resto es igual.
+//! Orden alfabético en español (081, research R8; en `orbital-vault` desde la 082, que también lo
+//! usa): sin distinguir tildes ni mayúsculas, con la «ñ» después de la «n», y la forma sin tilde
+//! antes que la con tilde cuando el resto es igual.
 
 /// Clave primaria de orden: minúsculas, sin tildes, la «ñ» después de la «n», sin la
 /// puntuación. Las palabras se comparan una por una («nada antes que algo»: «Brown» antes que
