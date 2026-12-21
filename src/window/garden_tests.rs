@@ -481,6 +481,76 @@ fn garden_listas() {
     });
 }
 
+/// SC-005: elegir como portada una foto de 4000×6000 no traba la ventana (ningún cuadro de más
+/// de 50 ms mientras se copia reducida y se muestra) y la copia pesa menos de 300 KB.
+#[test]
+#[ignore = "requiere GTK/DBus; arma una imagen de 24 Mpx"]
+fn garden_portada_grande_no_traba() {
+    let app = app_de_prueba("PortadaGrande");
+    app.register(None::<&gio::Cancellable>).unwrap();
+    glib::MainContext::default().block_on(async {
+        let root = boveda_de_prueba("portada-grande");
+        let fuera = root.with_extension("fuentes");
+        std::fs::create_dir_all(&fuera).unwrap();
+        let foto = fuera.join("foto.jpg");
+        crate::garden::medios::portada::foto_de_prueba(&foto, 4000, 6000);
+        let window = abrir(&app, &root);
+        let medios = window.entrar_garden().expect("hay bóveda");
+        assert!(esperar(|| medios.resultados() == 3).await);
+        medios.prueba_abrir_ficha(0);
+        let (ruta, _, _) = medios.prueba_ficha();
+        let nota = ruta.expect("la ficha tiene obra").to_path(&root);
+        glib::timeout_future(std::time::Duration::from_millis(500)).await;
+        // Cada cuadro anota cuánto pasó desde el anterior.
+        let peor = std::rc::Rc::new(Cell::new(std::time::Duration::ZERO));
+        let cuadros = std::rc::Rc::new(Cell::new(0u32));
+        let anterior = Cell::new(None::<std::time::Instant>);
+        let (p, c) = (peor.clone(), cuadros.clone());
+        let id = window.0.window.add_tick_callback(move |_, _| {
+            let ahora = std::time::Instant::now();
+            if let Some(a) = anterior.replace(Some(ahora)) {
+                p.set(p.get().max(ahora - a));
+                c.set(c.get() + 1);
+            }
+            glib::ControlFlow::Continue
+        });
+        let t = std::time::Instant::now();
+        medios.prueba_portada_desde(&foto);
+        assert!(
+            esperar(|| medios.prueba_portada_visible()
+                && std::fs::read_to_string(&nota).unwrap().contains("portada:"))
+            .await,
+            "la portada se copia, se enlaza y se ve"
+        );
+        let tiempo = t.elapsed();
+        // Unos cuadros más: la imagen nueva ya dibujada.
+        glib::timeout_future(std::time::Duration::from_millis(200)).await;
+        id.remove();
+        let copia = std::fs::read_dir(root.join("wiki/garden/medios/portadas"))
+            .unwrap()
+            .flatten()
+            .next()
+            .expect("la copia")
+            .path();
+        let peso = std::fs::metadata(&copia).unwrap().len();
+        eprintln!(
+            "SC-005: portada lista en {tiempo:?}; {} cuadros, el más largo {:?}; copia de {} KiB",
+            cuadros.get(),
+            peor.get(),
+            peso / 1024
+        );
+        assert!(cuadros.get() > 5, "la ventana siguió dibujando");
+        assert!(
+            peor.get() < std::time::Duration::from_millis(50),
+            "ningún cuadro de más de 50 ms: {:?}",
+            peor.get()
+        );
+        assert!(peso < crate::garden::medios::portada::PESO);
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(fuera);
+    });
+}
+
 /// Capturas de Garden (082) a 1440×900: la grilla, la ficha, el Diario y las Listas.
 /// `ORBITAL_CAPTURA_BOVEDA=<bóveda> ORBITAL_CAPTURA_DIR=<carpeta>` (una bóveda temporal con obras
 /// y listas, por ejemplo la de `generar-medios`).

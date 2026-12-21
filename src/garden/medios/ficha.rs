@@ -684,6 +684,19 @@ impl Medios {
         valor: &str,
         campo: impl Fn(String) -> Option<Campo> + 'static,
     ) -> adw::EntryRow {
+        self.fila_texto_con(g, titulo, valor, Rc::new(campo))
+    }
+
+    /// [`Medios::fila_texto`] sin genéricos: una sola copia del armado de la fila para las
+    /// veinte que hay (con un cierre distinto cada una, se copiaba entero en cada lugar).
+    #[inline(never)]
+    fn fila_texto_con(
+        &self,
+        g: &adw::PreferencesGroup,
+        titulo: &str,
+        valor: &str,
+        campo: Rc<dyn Fn(String) -> Option<Campo>>,
+    ) -> adw::EntryRow {
         let fila = adw::EntryRow::builder()
             .title(titulo)
             .text(valor)
@@ -691,7 +704,6 @@ impl Medios {
             .build();
         let ultimo = Rc::new(RefCell::new(valor.to_owned()));
         let debil = Rc::downgrade(&self.0);
-        let campo = Rc::new(campo);
         let guardar = Rc::new(move |f: &adw::EntryRow| {
             let t = f.text().to_string();
             if *ultimo.borrow() == t {
@@ -734,12 +746,13 @@ impl Medios {
         fila
     }
 
+    #[inline(never)]
     fn fila_interruptor(
         &self,
         g: &adw::PreferencesGroup,
         titulo: &str,
         valor: bool,
-        campo: impl Fn(bool) -> Campo + 'static,
+        campo: fn(bool) -> Campo,
     ) {
         let fila = adw::SwitchRow::builder()
             .title(titulo)
@@ -1087,6 +1100,12 @@ impl Medios {
 
     /// «Elegir portada…»: el selector, la copia reducida y el enlace en la nota.
     fn elegir_portada(&self) {
+        self.portada_desde(None);
+    }
+
+    /// La copia reducida de `origen` (o de la imagen que se elija, si es `None`) como portada de
+    /// la obra de la ficha, y el enlace en la nota.
+    fn portada_desde(&self, origen: Option<std::path::PathBuf>) {
         let i = &self.0;
         let Some(vault) = i.anfitrion.boveda() else {
             return;
@@ -1116,10 +1135,16 @@ impl Medios {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let medios = vault.config().carpeta_medios().to_owned();
-            match portada::elegir_y_copiar(&ventana, vault, titulo, anio).await {
-                None => {}
-                Some(Err(e)) => this.0.anfitrion.aviso(&e),
-                Some(Ok(rel)) => {
+            let origen = match origen {
+                Some(o) => o,
+                None => match portada::elegir(&ventana).await {
+                    Some(o) => o,
+                    None => return,
+                },
+            };
+            match portada::copiar_en_hilo(vault, origen, titulo, anio).await {
+                Err(e) => this.0.anfitrion.aviso(&e),
+                Ok(rel) => {
                     this.0.recientes.borrow_mut().push(rel.clone());
                     this.0.anfitrion.escrito(&rel);
                     let nueva = this.0.ficha.borrador.borrow_mut().as_mut().map(|b| {
@@ -1289,6 +1314,11 @@ impl Medios {
 
     pub fn prueba_cerrar_ficha(&self) {
         self.cerrar_ficha();
+    }
+
+    /// «Elegir portada…» con la imagen `origen` (sin el selector).
+    pub fn prueba_portada_desde(&self, origen: &std::path::Path) {
+        self.portada_desde(Some(origen.to_path_buf()));
     }
 
     /// Si la ficha muestra la imagen de la portada (no el bloque de color).

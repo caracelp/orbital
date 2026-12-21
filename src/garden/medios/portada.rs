@@ -134,19 +134,42 @@ pub fn copiar(
     Ok(rel)
 }
 
-/// Elige una imagen y la copia como portada. `None` si se canceló; `Err` con el motivo.
-pub async fn elegir_y_copiar(
-    ventana: &gtk::Window,
+/// [`copiar`] en otro hilo (una foto de 4000×6000 tarda unos cientos de milisegundos).
+pub async fn copiar_en_hilo(
     vault: std::sync::Arc<Vault>,
+    origen: PathBuf,
     titulo: String,
     anio: Option<u16>,
-) -> Option<Result<RelPath, String>> {
-    let origen = elegir(ventana).await?;
-    Some(
-        gio::spawn_blocking(move || copiar(&vault, &origen, &titulo, anio))
-            .await
-            .unwrap_or_else(|_| Err("Falló la copia de la portada".to_owned())),
-    )
+) -> Result<RelPath, String> {
+    gio::spawn_blocking(move || copiar(&vault, &origen, &titulo, anio))
+        .await
+        .unwrap_or_else(|_| Err("Falló la copia de la portada".to_owned()))
+}
+
+/// Una foto de prueba de `w`×`h` en JPEG (ruido suave, como una foto: no se comprime a casi
+/// nada). Para SC-005.
+#[cfg(test)]
+pub fn foto_de_prueba(ruta: &Path, w: usize, h: usize) {
+    use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
+    let mut px = vec![0u8; w * h * 3];
+    let mut x = 0x2545_f491_u32;
+    for (k, p) in px.iter_mut().enumerate() {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        let fila = (k / (w * 3)) as u32;
+        *p = ((fila / 23 + (k as u32 % (w as u32 * 3)) / 37) as u8).wrapping_add((x >> 28) as u8);
+    }
+    let pb = Pixbuf::from_bytes(
+        &gtk::glib::Bytes::from_owned(px),
+        Colorspace::Rgb,
+        false,
+        8,
+        w as i32,
+        h as i32,
+        (w * 3) as i32,
+    );
+    pb.savev(ruta, "jpeg", &[("quality", "92")]).unwrap();
 }
 
 #[cfg(test)]
@@ -154,38 +177,17 @@ mod tests {
     use super::*;
 
     /// SC-005: una foto de 4000×6000 se copia reducida a 600×900 y pesa menos de 300 KB. La
-    /// copia corre fuera del hilo de GTK (`elegir_y_copiar`); aquí se mide cuánto tarda.
+    /// copia corre fuera del hilo de GTK (`copiar_en_hilo`); aquí se mide cuánto tarda. Que la
+    /// interfaz no se trabe lo mide la prueba GTK `garden_portada_grande_no_traba`.
     #[test]
     #[ignore = "lento: arma y codifica una imagen de 24 Mpx"]
     fn portada_de_4000_por_6000() {
-        use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
+        use gtk::gdk_pixbuf::Pixbuf;
         let dir = std::env::temp_dir().join(format!("orbital-082-sc005-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("wiki")).unwrap();
         std::fs::create_dir_all(dir.join("raw")).unwrap();
-        let (w, h) = (4000usize, 6000usize);
-        // Ruido suave (como una foto): no se comprime a casi nada.
-        let mut px = vec![0u8; w * h * 3];
-        let mut x = 0x2545_f491_u32;
-        for (k, p) in px.iter_mut().enumerate() {
-            x ^= x << 13;
-            x ^= x >> 17;
-            x ^= x << 5;
-            let fila = (k / (w * 3)) as u32;
-            *p = ((fila / 23 + (k as u32 % (w as u32 * 3)) / 37) as u8)
-                .wrapping_add((x >> 28) as u8);
-        }
-        let pb = Pixbuf::from_bytes(
-            &gtk::glib::Bytes::from_owned(px),
-            Colorspace::Rgb,
-            false,
-            8,
-            w as i32,
-            h as i32,
-            (w * 3) as i32,
-        );
         let origen = dir.join("foto.jpg");
-        pb.savev(&origen, "jpeg", &[("quality", "92")]).unwrap();
-        drop(pb);
+        foto_de_prueba(&origen, 4000, 6000);
         let peso_origen = std::fs::metadata(&origen).unwrap().len();
         let vault = orbital_vault::open(&dir).unwrap();
         let t = std::time::Instant::now();
