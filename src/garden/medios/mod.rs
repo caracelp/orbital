@@ -282,13 +282,16 @@ impl Medios {
         i.vistas.connect_visible_child_name_notify(move |v| {
             let Some(i) = debil.upgrade() else { return };
             let m = Medios(i);
-            match v.visible_child_name().as_deref() {
+            let vista = v.visible_child_name();
+            m.barra_de_vista(vista.as_deref());
+            match vista.as_deref() {
                 Some("diario") => m.rearmar_diario(),
                 Some("listas") => m.rearmar_listas(),
                 _ => {}
             }
             m.guardar_estado();
         });
+        self.barra_de_vista(i.vistas.visible_child_name().as_deref());
         self.poner_barra();
         let debil = Rc::downgrade(&self.0);
         i.barra.agregar.connect_clicked(move |_| {
@@ -766,6 +769,18 @@ impl Medios {
     }
 
     /// Muestra la vista pedida (`coleccion`, `diario` o `listas`).
+    /// Búsqueda, orden y forma son de la colección: en el Diario y en las Listas no se muestran.
+    fn barra_de_vista(&self, vista: Option<&str>) {
+        let b = &self.0.barra;
+        let coleccion = !matches!(vista, Some("diario" | "listas"));
+        b.busqueda.set_visible(coleccion);
+        b.orden.set_visible(coleccion);
+        b.sentido.set_visible(coleccion);
+        if let Some(forma) = b.forma_grilla.parent() {
+            forma.set_visible(coleccion);
+        }
+    }
+
     pub fn mostrar_vista(&self, vista: &str) {
         self.0.vistas.set_visible_child_name(vista);
     }

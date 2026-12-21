@@ -532,6 +532,9 @@ fn garden_capturas() {
         pausa(900).await;
         guardar("diario");
         medios.mostrar_vista("listas");
+        if let Ok(l) = std::env::var("ORBITAL_CAPTURA_LISTA") {
+            medios.prueba_elegir_lista(&l);
+        }
         pausa(900).await;
         guardar("listas");
         window.0.window.destroy();

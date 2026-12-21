@@ -134,6 +134,9 @@ impl Medios {
             let otra = gtk::Label::builder()
                 .label("otra vez")
                 .css_classes(["orbital-garden-otra-vez"])
+                // Ancho fijo: con o sin «otra vez», las estrellas quedan en la misma columna.
+                .width_chars(9)
+                .xalign(1.0)
                 .build();
             caja.append(&mes);
             caja.append(&dia);
@@ -188,10 +191,13 @@ impl Medios {
             mes.set_visible(false);
             dia.set_visible(true);
             celda.set_visible(true);
+            otra.set_visible(true);
             item.set_activatable(true);
             item.set_selectable(true);
             let otra_vez = fila.b() & OTRA_VEZ != 0;
-            otra.set_visible(otra_vez);
+            if let Some(l) = otra.downcast_ref::<gtk::Label>() {
+                l.set_label(if otra_vez { "otra vez" } else { "" });
+            }
             dia.set_label(&f.dia.to_string());
             let raiz = i.anfitrion.boveda().map(|v| v.root().to_path_buf());
             let col = i.coleccion.borrow();

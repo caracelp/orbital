@@ -309,12 +309,9 @@ fn textura(p: Pixeles) -> gdk::Texture {
 pub fn en_cache_con(path: &Path, ancho: i32, alto: i32, ajuste: Ajuste) -> Option<gdk::Texture> {
     let (ancho, alto) = acotar(ancho, alto);
     CACHE.with_borrow_mut(|c| {
-        let n = c
-            .orden
-            .iter()
-            .position(|(k, _, _)| {
-                k.1 == ancho && k.2 == alto && k.3 == ajuste && misma_ruta(&k.0, path)
-            })?;
+        let n = c.orden.iter().position(|(k, _, _)| {
+            k.1 == ancho && k.2 == alto && k.3 == ajuste && misma_ruta(&k.0, path)
+        })?;
         // Al frente: la más reciente.
         let e = c.orden.remove(n)?;
         let t = e.1.clone();
@@ -401,12 +398,9 @@ fn pedir_interno(
     });
     let clave: Clave = (path.to_path_buf(), ancho, alto, ajuste, version);
     let (ya, cuenta) = EN_CURSO.with_borrow_mut(|e| {
-        if let Some((_, esperan, cuenta)) = e
-            .iter_mut()
-            .find(|(k, _, _)| {
-                k.1 == clave.1 && k.2 == clave.2 && k.3 == clave.3 && misma_ruta(&k.0, &clave.0)
-            })
-        {
+        if let Some((_, esperan, cuenta)) = e.iter_mut().find(|(k, _, _)| {
+            k.1 == clave.1 && k.2 == clave.2 && k.3 == clave.3 && misma_ruta(&k.0, &clave.0)
+        }) {
             esperan.push(listo);
             cuenta.fetch_add(interes, Ordering::Relaxed);
             (true, cuenta.clone())

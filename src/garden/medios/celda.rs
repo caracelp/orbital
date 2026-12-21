@@ -58,7 +58,11 @@ impl Datos {
             titulo: o.titulo.to_string(),
             detalle,
             iniciales: o.iniciales(),
-            tipo: o.medio.nombre().to_owned(),
+            // Como en la maqueta: «PELÍCULA · 1922» al pie del bloque de color.
+            tipo: match o.anio {
+                Some(a) => format!("{} · {a}", o.medio.nombre().to_uppercase()),
+                None => o.medio.nombre().to_uppercase(),
+            },
             tono: o.tono(),
             medias: o.puntuacion.map_or(0, |p| p.medias()),
             me_gusta: o.me_gusta,
@@ -210,28 +214,30 @@ mod imp {
                 let ini = self.capa(INICIALES, || {
                     let ini = self.obj().create_pango_layout(Some(&d.iniciales));
                     let mut f = pango::FontDescription::new();
-                    f.set_absolute_size(if chica { 11.0 } else { 18.0 } * f64::from(pango::SCALE));
+                    f.set_absolute_size(if chica { 11.0 } else { 34.0 } * f64::from(pango::SCALE));
                     f.set_weight(pango::Weight::Bold);
                     ini.set_font_description(Some(&f));
                     ini
                 });
-                let (_, lr) = ini.pixel_extents();
                 s.save();
-                s.translate(&graphene::Point::new(
-                    r.x() + (r.width() - lr.width() as f32) / 2.0,
-                    r.y() + (r.height() - lr.height() as f32) / 2.0 - if chica { 0.0 } else { 8.0 },
-                ));
+                if chica {
+                    // En la fila compacta, centradas en la miniatura.
+                    let (_, lr) = ini.pixel_extents();
+                    s.translate(&graphene::Point::new(
+                        r.x() + (r.width() - lr.width() as f32) / 2.0,
+                        r.y() + (r.height() - lr.height() as f32) / 2.0,
+                    ));
+                } else {
+                    // En el póster, grandes arriba a la izquierda (maqueta).
+                    s.translate(&graphene::Point::new(r.x() + 10.0, r.y() + 6.0));
+                }
                 s.append_layout(&ini, &texto);
                 s.restore();
                 if !chica {
-                    let tipo = self.capa(TIPO, || {
-                        let tipo = self.texto(&d.tipo, r.width() as i32 - 12, true);
-                        tipo.set_alignment(pango::Alignment::Center);
-                        tipo
-                    });
+                    let tipo = self.capa(TIPO, || self.texto(&d.tipo, r.width() as i32 - 20, true));
                     s.save();
                     s.translate(&graphene::Point::new(
-                        r.x() + 6.0,
+                        r.x() + 10.0,
                         r.y() + r.height() - 24.0,
                     ));
                     s.append_layout(&tipo, &texto);
@@ -250,6 +256,18 @@ mod imp {
                     let llenas = d.medias.saturating_sub(i * 2).min(2);
                     if llenas == 0 {
                         break;
+                    }
+                    if llenas == 1 {
+                        // La media estrella lleva la otra mitad apagada, para que se lea.
+                        crate::iconos::rellenar(
+                            s,
+                            "estrella",
+                            x,
+                            y,
+                            lado,
+                            1.0,
+                            &crate::style::ACCENT_TEXT.rgba(0.3),
+                        );
                     }
                     crate::iconos::rellenar(
                         s,

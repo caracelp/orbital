@@ -209,7 +209,14 @@ impl Default for Modelo {
 impl Modelo {
     /// Vuelve a mostrar las celdas armadas cuya obra cumple `cambio` (sus datos cambiaron).
     pub fn refrescar(&self, cambio: impl Fn(u32) -> bool) {
-        let filas: Vec<Fila> = self.imp().filas.borrow().iter().flatten().cloned().collect();
+        let filas: Vec<Fila> = self
+            .imp()
+            .filas
+            .borrow()
+            .iter()
+            .flatten()
+            .cloned()
+            .collect();
         for f in filas {
             if f.imp().vinculo.borrow().is_some() && cambio(f.a()) {
                 f.mostrar();

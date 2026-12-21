@@ -390,7 +390,7 @@ fn v13_css() -> String {
          .orbital-garden-contador {{ font-size: 11px; color: {muted}; }}\n\
          gridview.orbital-garden-grilla {{ background: transparent; padding: 10px 14px; }}\n\
          gridview.orbital-garden-grilla > child {{ padding: 8px; border-radius: 10px; }}\n\
-         gridview.orbital-garden-grilla > child:selected {{ background: {selected}; }}\n\
+         gridview.orbital-garden-grilla > child:selected {{ background: {selected}; box-shadow: inset 0 0 0 2px {pink}; }}\n\
          listview.orbital-garden-lista {{ background: transparent; }}\n\
          .orbital-garden-ficha {{ background: {side}; box-shadow: inset 1px 0 {line}; }}\n\
          .orbital-garden-ficha-titulo {{ font-size: 18px; font-weight: 700; }}\n\

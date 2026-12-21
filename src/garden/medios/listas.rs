@@ -74,9 +74,16 @@ impl VistaListas {
             .margin_start(18)
             .margin_end(18)
             .build();
+        let ayuda = gtk::Label::builder()
+            .label("Alt+↑ / Alt+↓ mueve la obra con foco · la nota de la lista guarda los enlaces en este orden")
+            .xalign(0.0)
+            .wrap(true)
+            .css_classes(["dim-label", "caption"])
+            .build();
         der.append(&titulo);
         der.append(&descripcion);
         der.append(&entradas);
+        der.append(&ayuda);
         let pila = gtk::Stack::new();
         pila.add_named(
             &gtk::ScrolledWindow::builder()
@@ -310,9 +317,18 @@ impl Medios {
         l.pila.set_visible_child_name("lista");
         let lista = &col.listas[k];
         l.titulo.set_label(&lista.titulo);
-        l.descripcion
-            .set_label(lista.descripcion.as_deref().unwrap_or(""));
-        l.descripcion.set_visible(lista.descripcion.is_some());
+        // Como en la maqueta: «descripción · numerada · 5 obras».
+        let n = lista.entradas.len();
+        let mut resumen = String::new();
+        if let Some(d) = lista.descripcion.as_deref() {
+            resumen.push_str(d);
+            resumen.push_str(" · ");
+        }
+        if lista.numerada {
+            resumen.push_str("numerada · ");
+        }
+        resumen.push_str(&format!("{n} {}", if n == 1 { "obra" } else { "obras" }));
+        l.descripcion.set_label(&resumen);
         let raiz = self.raiz_boveda();
         let total = lista.entradas.len();
         for (pos, e) in lista.entradas.iter().enumerate() {
