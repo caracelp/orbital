@@ -34,7 +34,7 @@ pub(crate) struct Inner {
     coleccion: RefCell<Arc<Coleccion>>,
     consulta: RefCell<Consulta>,
     indices: RefCell<Vec<u32>>,
-    store: gio::ListStore,
+    store: grilla::Modelo,
     seleccion: gtk::SingleSelection,
     grilla: gtk::GridView,
     lista: gtk::ListView,
@@ -95,7 +95,7 @@ impl Medios {
         vistas.set_vexpand(true);
         let barra = Self::construir_barra(&vistas);
 
-        let store = gio::ListStore::new::<grilla::Fila>();
+        let store = grilla::Modelo::default();
         let seleccion = gtk::SingleSelection::builder()
             .model(&store)
             .autoselect(false)
@@ -109,8 +109,9 @@ impl Medios {
             .css_classes(["orbital-garden-grilla"])
             .build();
         grilla.update_property(&[gtk::accessible::Property::Label("Colección")]);
+        // La lista compacta recibe el modelo solo cuando se muestra: con el modelo puesto,
+        // una vista oculta también arma sus filas en cada cambio.
         let lista = gtk::ListView::builder()
-            .model(&seleccion)
             .css_classes(["orbital-garden-lista", "navigation-sidebar"])
             .build();
         lista.update_property(&[gtk::accessible::Property::Label("Colección")]);
@@ -411,6 +412,16 @@ impl Medios {
                 .zip(i.coleccion.borrow().obras.iter())
                 .all(|(a, b)| a.ruta == b.ruta);
         self.opciones_de_filtros();
+        if mismas_obras {
+            let col = i.coleccion.borrow();
+            for (n, (a, b)) in vieja.obras.iter().zip(col.obras.iter()).enumerate() {
+                if a != b {
+                    i.store.olvidar(n as u32);
+                }
+            }
+        } else {
+            i.store.olvidar_todo();
+        }
         if mismas_obras && !primera {
             // Mismas obras en el mismo orden base: se vuelve a consultar (un filtro puede
             // dejar afuera la obra cambiada) y, si el resultado es el mismo, solo se dibujan de
@@ -423,7 +434,7 @@ impl Medios {
                 let col = i.coleccion.borrow();
                 for (pos, n) in nuevos.iter().enumerate() {
                     if vieja.obras.get(*n as usize) != col.obras.get(*n as usize) {
-                        i.store.items_changed(pos as u32, 1, 1);
+                        i.store.cambio_en(pos as u32);
                     }
                 }
             } else {
@@ -477,15 +488,17 @@ impl Medios {
             .borrow()
             .consultar(&i.consulta.borrow(), &mut indices);
         let calculo = t0.elapsed();
-        grilla::volcar(&i.store, &indices);
+        i.store.volcar(&indices);
         let total = i.coleccion.borrow().obras.len();
         let n = indices.len();
         *i.indices.borrow_mut() = indices;
         if midiendo() {
+            let (armado, celdas) = grilla::ARMADO.with(|a| a.replace(Default::default()));
             println!(
-                "ORBITAL_MEDIR_GARDEN: consulta: {:.2} ms de cálculo, {:.2} ms con el volcado ({n} de {total})",
+                "ORBITAL_MEDIR_GARDEN: consulta: {:.2} ms de cálculo, {:.2} ms con el volcado ({n} de {total}; {celdas} celdas armadas en {:.2} ms)",
                 calculo.as_secs_f64() * 1000.0,
-                t0.elapsed().as_secs_f64() * 1000.0
+                t0.elapsed().as_secs_f64() * 1000.0,
+                armado.as_secs_f64() * 1000.0
             );
         }
         let texto = if !i.cargada.get() {
@@ -526,9 +539,29 @@ impl Medios {
     }
 
     fn mostrar_forma(&self) {
-        let lista = self.0.barra.forma_lista.is_active();
-        self.0
-            .forma
+        let i = &self.0;
+        let lista = i.barra.forma_lista.is_active();
+        // Solo la vista visible tiene el modelo (la oculta no arma celdas).
+        let (con, sin): (&gtk::Widget, &gtk::Widget) = if lista {
+            (i.lista.upcast_ref(), i.grilla.upcast_ref())
+        } else {
+            (i.grilla.upcast_ref(), i.lista.upcast_ref())
+        };
+        if let Some(v) = sin.downcast_ref::<gtk::GridView>() {
+            v.set_model(None::<&gtk::SelectionModel>);
+        } else if let Some(v) = sin.downcast_ref::<gtk::ListView>() {
+            v.set_model(None::<&gtk::SelectionModel>);
+        }
+        if let Some(v) = con.downcast_ref::<gtk::GridView>() {
+            if v.model().is_none() {
+                v.set_model(Some(&i.seleccion));
+            }
+        } else if let Some(v) = con.downcast_ref::<gtk::ListView>()
+            && v.model().is_none()
+        {
+            v.set_model(Some(&i.seleccion));
+        }
+        i.forma
             .set_visible_child_name(if lista { "lista" } else { "grilla" });
     }
 
@@ -849,11 +882,45 @@ impl Medios {
     }
 }
 
+/// Medición (`ORBITAL_MEDIR_GARDEN=auto`).
+impl Medios {
+    /// Ya llegó la colección y no quedan portadas por cargar.
+    pub fn lista_para_medir(&self) -> bool {
+        self.0.cargada.get() && celda::PENDIENTES.with(Cell::get) == 0
+    }
+
+    /// Corre consultas típicas sobre la colección; `aplicar_consulta` imprime cada tiempo.
+    pub fn medir_consultas(&self) {
+        let original = self.0.consulta.borrow().clone();
+        let pasos: [(&str, fn(&mut Consulta)); 8] = [
+            ("pastilla Películas", |q| q.medio = Some(orbital_garden::Medio::Pelicula)),
+            ("pastilla Libros", |q| q.medio = Some(orbital_garden::Medio::Libro)),
+            ("pastilla Todo", |q| q.medio = None),
+            ("orden por título", |q| q.orden = orbital_garden::Orden::Titulo),
+            ("orden por puntuación", |q| q.orden = orbital_garden::Orden::Puntuacion),
+            ("desde 3 estrellas", |q| {
+                q.puntuacion_min = orbital_garden::Puntuacion::desde_medias(6)
+            }),
+            ("buscar «la»", |q| q.texto = "la".into()),
+            ("sin filtros", |q| *q = Consulta::default()),
+        ];
+        for (que, f) in pasos {
+            println!("ORBITAL_MEDIR_GARDEN: {que}");
+            f(&mut self.0.consulta.borrow_mut());
+            self.poner_barra();
+            self.aplicar_consulta(false);
+        }
+        *self.0.consulta.borrow_mut() = original;
+        self.poner_barra();
+        self.aplicar_consulta(false);
+    }
+}
+
 #[cfg(test)]
 impl Medios {
     /// Cuántas obras muestra la colección (0 hasta que carga).
     pub fn resultados(&self) -> u32 {
-        self.0.store.n_items()
+        self.0.store.n()
     }
 
     /// Cambia la consulta como lo harían los controles.

@@ -359,6 +359,40 @@ impl Window {
         if g.inicial.borrow().modo == Modo::Garden {
             self.entrar_garden();
         }
+        if std::env::var("ORBITAL_MEDIR_GARDEN").is_ok_and(|v| v == "auto") {
+            self.medir_garden_automatico();
+        }
+    }
+
+    /// Medición de desarrollo (`ORBITAL_MEDIR_GARDEN=auto`): espera el índice, entra a Garden,
+    /// espera la grilla y las portadas, mide consultas y cinco idas y vueltas, y cierra la app.
+    fn medir_garden_automatico(&self) {
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let espera = std::time::Duration::from_millis(5);
+            while this.0.search_index.borrow().is_none() {
+                glib::timeout_future(espera).await;
+            }
+            // Que el resto del arranque (grafo, etiquetas) no se mezcle con la medición.
+            glib::timeout_future(std::time::Duration::from_millis(1500)).await;
+            println!("ORBITAL_MEDIR_GARDEN: índice listo; entrando a Garden");
+            let Some(m) = this.entrar_garden() else { return };
+            let t = Instant::now();
+            while !m.lista_para_medir() && t.elapsed().as_secs() < 20 {
+                glib::timeout_future(espera).await;
+            }
+            glib::timeout_future(std::time::Duration::from_millis(500)).await;
+            m.medir_consultas();
+            for _ in 0..5 {
+                glib::timeout_future(std::time::Duration::from_millis(300)).await;
+                this.asegurar_ground();
+                glib::timeout_future(std::time::Duration::from_millis(300)).await;
+                this.entrar_garden();
+            }
+            glib::timeout_future(std::time::Duration::from_millis(300)).await;
+            // Sin cerrar la ventana (no hay nada que guardar: la medición no persiste).
+            std::process::exit(0);
+        });
     }
 
     /// El índice cambió: Medios se pone al día si ya existe.

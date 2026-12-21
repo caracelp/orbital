@@ -844,10 +844,10 @@ impl Medios {
         let g = grupo("Identificadores externos");
         let ids = &o.ids;
         for (titulo, clave, v) in [
-            ("TMDb", "tmdb", &ids.tmdb),
-            ("IGDB", "igdb", &ids.igdb),
-            ("MusicBrainz", "musicbrainz", &ids.musicbrainz),
-            ("Open Library", "openlibrary", &ids.openlibrary),
+            ("TMDb", "id-tmdb", &ids.tmdb),
+            ("IGDB", "id-igdb", &ids.igdb),
+            ("MusicBrainz", "id-musicbrainz", &ids.musicbrainz),
+            ("Open Library", "id-openlibrary", &ids.openlibrary),
             ("ISBN", "isbn", &ids.isbn),
         ] {
             self.fila_texto(&g, titulo, v.as_deref().unwrap_or(""), move |t| {
@@ -1054,8 +1054,8 @@ impl Medios {
         let Some(vault) = i.anfitrion.boveda() else {
             return;
         };
-        let (titulo, anio) = if let Some(b) = i.ficha.borrador.borrow().as_ref() {
-            (b.titulo.clone(), b.anio)
+        let (titulo, anio, anterior) = if let Some(b) = i.ficha.borrador.borrow().as_ref() {
+            (b.titulo.clone(), b.anio, None)
         } else {
             let col = i.coleccion.borrow();
             let Some(n) = i
@@ -1068,7 +1068,7 @@ impl Medios {
                 return;
             };
             let o = &col.obras[n as usize];
-            (o.titulo.to_string(), o.anio)
+            (o.titulo.to_string(), o.anio, o.portada.clone())
         };
         let titulo = if titulo.trim().is_empty() {
             "portada".to_owned()
@@ -1090,6 +1090,15 @@ impl Medios {
                     if nueva.is_none() {
                         let v = orbital_garden::escribir::enlace_portada(&rel, &medios);
                         this.cambio_de_ficha(Campo::Portada(Some(v)));
+                        // La portada anterior de la carpeta de portadas va a la papelera
+                        // (contrato §3); una imagen de otra carpeta queda donde estaba.
+                        let portadas = orbital_garden::escribir::carpeta_portadas(&medios);
+                        if let (Some(vieja), Some(p)) = (anterior, portadas)
+                            && vieja != rel
+                            && vieja.as_str().starts_with(&format!("{}/", p.as_str()))
+                        {
+                            this.0.anfitrion.papelera(vieja);
+                        }
                     }
                     this.0.ficha.quitar_portada.set_sensitive(true);
                     this.poner_portada(Some(&rel), "");

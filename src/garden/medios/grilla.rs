@@ -49,6 +49,12 @@ impl Fila {
     }
 }
 
+thread_local! {
+    /// Medición: tiempo y cantidad de celdas armadas (`bind`) desde la última lectura.
+    pub static ARMADO: std::cell::Cell<(std::time::Duration, u32)> =
+        const { std::cell::Cell::new((std::time::Duration::ZERO, 0)) };
+}
+
 /// De dónde sacan las celdas los datos de la obra `i` y su nombre accesible.
 pub type Proveedor = Rc<dyn Fn(u32) -> Option<(celda::Datos, String)>>;
 
@@ -65,6 +71,8 @@ pub fn fabrica(compacta: bool, datos: Proveedor) -> gtk::SignalListItemFactory {
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
             return;
         };
+        let t0 = std::time::Instant::now();
+        let _medida = Medida(t0);
         let (Some(fila), Some(c)) = (
             item.item().and_downcast::<Fila>(),
             item.child().and_downcast::<Celda>(),
@@ -88,8 +96,104 @@ pub fn fabrica(compacta: bool, datos: Proveedor) -> gtk::SignalListItemFactory {
     f
 }
 
-/// Reemplaza el contenido del modelo por los índices dados, en una sola llamada.
-pub fn volcar(store: &gio::ListStore, indices: &[u32]) {
-    let nuevos: Vec<glib::Object> = indices.iter().map(|i| Fila::new(*i, 0).upcast()).collect();
-    store.splice(0, store.n_items(), &nuevos);
+/// Suma lo que tardó un `bind` al salir.
+struct Medida(std::time::Instant);
+
+impl Drop for Medida {
+    fn drop(&mut self) {
+        let d = self.0.elapsed();
+        ARMADO.with(|a| {
+            let (t, n) = a.get();
+            a.set((t + d, n + 1));
+        });
+    }
+}
+
+mod imp_modelo {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    pub struct Modelo {
+        pub indices: RefCell<Vec<u32>>,
+        /// Una fila por obra, creada la primera vez que la vista la pide y reusada después.
+        pub filas: RefCell<Vec<Option<Fila>>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Modelo {
+        const NAME: &'static str = "OrbitalGardenModelo";
+        type Type = super::Modelo;
+        type Interfaces = (gio::ListModel,);
+    }
+
+    impl ObjectImpl for Modelo {}
+
+    impl ListModelImpl for Modelo {
+        fn item_type(&self) -> glib::Type {
+            Fila::static_type()
+        }
+
+        fn n_items(&self) -> u32 {
+            self.indices.borrow().len() as u32
+        }
+
+        fn item(&self, pos: u32) -> Option<glib::Object> {
+            let n = *self.indices.borrow().get(pos as usize)?;
+            let mut filas = self.filas.borrow_mut();
+            let k = n as usize;
+            if filas.len() <= k {
+                filas.resize(k + 1, None);
+            }
+            Some(filas[k].get_or_insert_with(|| Fila::new(n, 0)).clone().upcast())
+        }
+    }
+}
+
+glib::wrapper! {
+    /// El resultado de la colección como modelo de lista (082, research R6): guarda solo los
+    /// índices; las filas se crean cuando la vista las pide (las visibles) y se reusan. Volcar
+    /// un resultado nuevo no crea 2000 objetos.
+    pub struct Modelo(ObjectSubclass<imp_modelo::Modelo>) @implements gio::ListModel;
+}
+
+impl Default for Modelo {
+    fn default() -> Self {
+        glib::Object::new()
+    }
+}
+
+impl Modelo {
+    /// Los índices cambiaron de significado (otra colección): las filas guardadas no sirven.
+    pub fn olvidar_todo(&self) {
+        self.imp().filas.borrow_mut().clear();
+    }
+
+    /// La obra `n` cambió: la próxima vez se crea otra fila, así la vista la vuelve a dibujar.
+    pub fn olvidar(&self, n: u32) {
+        if let Some(f) = self.imp().filas.borrow_mut().get_mut(n as usize) {
+            *f = None;
+        }
+    }
+
+    /// Avisa que la fila de la posición `pos` cambió.
+    pub fn cambio_en(&self, pos: u32) {
+        self.items_changed(pos, 1, 1);
+    }
+
+    pub fn n(&self) -> u32 {
+        self.imp().indices.borrow().len() as u32
+    }
+
+    /// Reemplaza el resultado.
+    pub fn volcar(&self, indices: &[u32]) {
+        let imp = self.imp();
+        let antes = imp.indices.borrow().len() as u32;
+        {
+            let mut v = imp.indices.borrow_mut();
+            v.clear();
+            v.extend_from_slice(indices);
+        }
+        self.items_changed(0, antes, indices.len() as u32);
+    }
 }

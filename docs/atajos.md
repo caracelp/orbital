@@ -20,6 +20,20 @@ también están en la **paleta de comandos** (`Ctrl+Mayús+P`).
 | Notas parecidas en la barra derecha | `Ctrl+Alt+K` |
 | Preferencias | `Ctrl+,` |
 | Atajos de teclado | `Ctrl+?` |
+| Pasar de Ground a Garden y volver | `Ctrl+Alt+Espacio` |
+
+## Garden → Medios
+
+| Acción | Atajo |
+|---|---|
+| Abrir la ficha de la obra elegida | `Intro` o doble clic |
+| Puntuar la obra elegida (0 = sin puntuar) | `0` … `5` |
+| Alternar «me gusta» | `L` |
+| Menú de la obra | `Menú` o `Mayús+F10` |
+| Estrellas de la ficha: media más / media menos | `→` / `←` |
+| Estrellas: media estrella / cinco / sin puntuar | `Inicio` / `Fin` / `Supr` |
+| Cerrar la ficha | `Esc` |
+| Mover una obra dentro de una lista | `Alt+↑` / `Alt+↓` |
 
 ## Nota abierta
 
