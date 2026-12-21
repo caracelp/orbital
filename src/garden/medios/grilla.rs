@@ -55,17 +55,24 @@ thread_local! {
         const { std::cell::Cell::new((std::time::Duration::ZERO, 0)) };
 }
 
-/// De dónde sacan las celdas los datos de la obra `i` y su nombre accesible.
-pub type Proveedor = Rc<dyn Fn(u32) -> Option<(celda::Datos, String)>>;
+/// El nombre accesible de la obra `i`.
+pub type Nombre = Rc<dyn Fn(u32) -> Option<String>>;
 
-/// La fábrica de celdas (grilla o lista compacta).
-pub fn fabrica(compacta: bool, datos: Proveedor) -> gtk::SignalListItemFactory {
+/// La fábrica de celdas (grilla o lista compacta). Armar una celda es barato: los datos se leen
+/// al dibujarla ([`Celda::mostrar_obra`]).
+pub fn fabrica(
+    compacta: bool,
+    datos: celda::Proveedor,
+    nombre: Nombre,
+) -> gtk::SignalListItemFactory {
     let f = gtk::SignalListItemFactory::new();
     f.connect_setup(move |_, item| {
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
             return;
         };
-        item.set_child(Some(&Celda::new(compacta)));
+        let c = Celda::new(compacta);
+        c.set_proveedor(datos.clone());
+        item.set_child(Some(&c));
     });
     f.connect_bind(move |_, item| {
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
@@ -79,10 +86,9 @@ pub fn fabrica(compacta: bool, datos: Proveedor) -> gtk::SignalListItemFactory {
         ) else {
             return;
         };
-        if let Some((d, nombre)) = datos(fila.a()) {
-            c.set_obra(fila.a());
-            c.mostrar(d);
-            item.set_accessible_label(&nombre);
+        c.mostrar_obra(fila.a());
+        if let Some(n) = nombre(fila.a()) {
+            item.set_accessible_label(&n);
         }
     });
     f.connect_unbind(|_, item| {

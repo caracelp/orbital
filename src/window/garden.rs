@@ -384,7 +384,7 @@ impl Window {
                 glib::timeout_future(espera).await;
             }
             glib::timeout_future(std::time::Duration::from_millis(500)).await;
-            m.medir_consultas();
+            m.medir_consultas().await;
             for _ in 0..5 {
                 glib::timeout_future(std::time::Duration::from_millis(300)).await;
                 this.asegurar_ground();

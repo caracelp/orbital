@@ -312,6 +312,27 @@ impl Medios {
     }
 }
 
+/// Para las pruebas GTK (082).
+#[cfg(test)]
+impl Medios {
+    /// Las filas del Diario: `None` para un encabezado de mes (con su fecha), o la obra.
+    pub fn prueba_diario(&self) -> Vec<(Option<String>, Fecha, bool)> {
+        self.mostrar_vista("diario");
+        self.rearmar_diario();
+        let d = &self.0.diario;
+        let col = self.0.coleccion.borrow();
+        (0..d.store.n_items())
+            .filter_map(|k| d.store.item(k).and_downcast::<grilla::Fila>())
+            .map(|f| {
+                let titulo = (f.a() != ENCABEZADO)
+                    .then(|| col.obras.get(f.a() as usize).map(|o| o.titulo.to_string()))
+                    .flatten();
+                (titulo, desempaquetar(f.b()), f.b() & OTRA_VEZ != 0)
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

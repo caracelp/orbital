@@ -358,6 +358,16 @@ pub struct Obra {
 }
 
 /// El texto de un valor escalar (números, fechas y enlaces incluidos).
+/// `str::trim` con un atajo para lo común (empieza y termina en un carácter ASCII visible).
+fn recortar(s: &str) -> &str {
+    let b = s.as_bytes();
+    if b.first().is_some_and(u8::is_ascii_graphic) && b.last().is_some_and(u8::is_ascii_graphic) {
+        s
+    } else {
+        s.trim()
+    }
+}
+
 pub(crate) fn texto(v: &PropValue) -> Option<&str> {
     match v {
         PropValue::Text(s)
@@ -365,7 +375,7 @@ pub(crate) fn texto(v: &PropValue) -> Option<&str> {
         | PropValue::Date(s)
         | PropValue::DateTime(s)
         | PropValue::Link(s) => {
-            let t = s.trim();
+            let t = recortar(s);
             (!t.is_empty()).then_some(t)
         }
         PropValue::List(l) if l.len() == 1 => texto(&l[0]),
@@ -397,6 +407,78 @@ fn booleano(v: &PropValue) -> bool {
 
 fn entero(v: &PropValue) -> Option<u16> {
     texto(v)?.parse().ok()
+}
+
+/// Las claves que lee [`Obra::desde_valores`], en minúscula y en orden de bytes (se buscan por
+/// bisección).
+const CLAVES: [&str; 29] = [
+    "agregada",
+    "album",
+    "anio",
+    "creador",
+    "duracion",
+    "editorial",
+    "en-emision",
+    "episodios",
+    "estado",
+    "fuente",
+    "generos",
+    "horas",
+    "id-igdb",
+    "id-musicbrainz",
+    "id-openlibrary",
+    "id-tmdb",
+    "isbn",
+    "me-gusta",
+    "medio",
+    "paginas",
+    "plataformas",
+    "portada",
+    "progreso",
+    "puntuacion",
+    "registros",
+    "tags",
+    "temporadas",
+    "title",
+    "titulo-original",
+];
+
+/// La posición de cada clave en [`CLAVES`].
+mod k {
+    pub const AGREGADA: usize = 0;
+    pub const ALBUM: usize = 1;
+    pub const ANIO: usize = 2;
+    pub const CREADOR: usize = 3;
+    pub const DURACION: usize = 4;
+    pub const EDITORIAL: usize = 5;
+    pub const EN_EMISION: usize = 6;
+    pub const EPISODIOS: usize = 7;
+    pub const ESTADO: usize = 8;
+    pub const FUENTE: usize = 9;
+    pub const GENEROS: usize = 10;
+    pub const HORAS: usize = 11;
+    pub const ID_IGDB: usize = 12;
+    pub const ID_MUSICBRAINZ: usize = 13;
+    pub const ID_OPENLIBRARY: usize = 14;
+    pub const ID_TMDB: usize = 15;
+    pub const ISBN: usize = 16;
+    pub const ME_GUSTA: usize = 17;
+    pub const MEDIO: usize = 18;
+    pub const PAGINAS: usize = 19;
+    pub const PLATAFORMAS: usize = 20;
+    pub const PORTADA: usize = 21;
+    pub const PROGRESO: usize = 22;
+    pub const PUNTUACION: usize = 23;
+    pub const REGISTROS: usize = 24;
+    pub const TAGS: usize = 25;
+    pub const TEMPORADAS: usize = 26;
+    pub const TITLE: usize = 27;
+    pub const TITULO_ORIGINAL: usize = 28;
+}
+
+/// La posición de una clave (ya en minúscula) en [`CLAVES`].
+fn indice_de_clave(k: &str) -> Option<usize> {
+    CLAVES.binary_search(&k).ok()
 }
 
 /// Quita `[[`, `]]`, `!` y el alias de un enlace escrito.
@@ -432,21 +514,29 @@ impl Obra {
         resolver_portada: impl Fn(&RelPath, &str) -> Option<RelPath>,
     ) -> Obra {
         let mut problemas = 0u8;
-        let get = |clave: &str| {
-            valores
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(clave))
-                .map(|(_, v)| v)
-        };
-        let get_texto = |clave: &str| get(clave).and_then(texto).map(Box::<str>::from);
-        let medio = match get("medio").and_then(texto) {
+        // Una sola pasada por las propiedades (la primera de cada clave, sin distinguir
+        // mayúsculas): 2000 obras × 29 búsquedas lineales pesaban en la colección.
+        let mut tabla: [Option<&PropValue>; CLAVES.len()] = [None; CLAVES.len()];
+        for (k, v) in valores {
+            let n = if k.bytes().any(|b| b.is_ascii_uppercase()) {
+                indice_de_clave(&k.to_ascii_lowercase())
+            } else {
+                indice_de_clave(k)
+            };
+            if let Some(n) = n {
+                tabla[n].get_or_insert(v);
+            }
+        }
+        let get = |clave: usize| tabla[clave];
+        let get_texto = |clave: usize| get(clave).and_then(texto).map(Box::<str>::from);
+        let medio = match get(k::MEDIO).and_then(texto) {
             Some(t) => Medio::leer(t),
             None => Medio::Otro("".into()),
         };
         if matches!(medio, Medio::Otro(_)) {
             problemas |= Problemas::MEDIO_DESCONOCIDO;
         }
-        let titulo: Box<str> = match get_texto("title") {
+        let titulo: Box<str> = match get_texto(k::TITLE) {
             Some(t) => t,
             None => {
                 problemas |= Problemas::SIN_TITULO;
@@ -454,7 +544,7 @@ impl Obra {
                 nombre.rsplit_once('.').map_or(nombre, |(s, _)| s).into()
             }
         };
-        let anio = match get("anio").and_then(texto) {
+        let anio = match get(k::ANIO).and_then(texto) {
             None => None,
             Some(t) => match t.parse::<u16>() {
                 Ok(a) if (1..=9999).contains(&a) => Some(a),
@@ -464,7 +554,7 @@ impl Obra {
                 }
             },
         };
-        let estado = match get("estado").and_then(texto) {
+        let estado = match get(k::ESTADO).and_then(texto) {
             None => None,
             Some(t) => {
                 let e = Estado::leer(t);
@@ -474,7 +564,7 @@ impl Obra {
                 e
             }
         };
-        let (puntuacion, puntuacion_invalida) = match get("puntuacion") {
+        let (puntuacion, puntuacion_invalida) = match get(k::PUNTUACION) {
             None | Some(PropValue::Null) => (None, None),
             Some(v) => match texto(v).and_then(Puntuacion::leer) {
                 Some(p) => (Some(p), None),
@@ -491,15 +581,15 @@ impl Obra {
             }
             f
         };
-        let mut registros: Vec<Fecha> = match get("registros") {
+        let mut registros: Vec<Fecha> = match get(k::REGISTROS) {
             Some(PropValue::List(l)) => l.iter().filter_map(|v| fecha(v, &mut problemas)).collect(),
             Some(v) => fecha(v, &mut problemas).into_iter().collect(),
             None => Vec::new(),
         };
         registros.sort_unstable_by(|a, b| b.cmp(a));
         registros.dedup();
-        let agregada = get("agregada").and_then(|v| fecha(v, &mut problemas));
-        let portada_escrita = get_texto("portada");
+        let agregada = get(k::AGREGADA).and_then(|v| fecha(v, &mut problemas));
+        let portada_escrita = get_texto(k::PORTADA);
         let portada = portada_escrita
             .as_deref()
             .map(destino_de_enlace)
@@ -507,32 +597,32 @@ impl Obra {
             .and_then(|d| resolver_portada(&ruta, d));
         let propios = match medio {
             Medio::Pelicula => Propios::Pelicula {
-                duracion_min: get("duracion").and_then(entero),
+                duracion_min: get(k::DURACION).and_then(entero),
             },
             Medio::Serie => Propios::Serie {
-                temporadas: get("temporadas").and_then(entero),
-                episodios: get("episodios").and_then(entero),
-                en_emision: get("en-emision").is_some_and(booleano),
+                temporadas: get(k::TEMPORADAS).and_then(entero),
+                episodios: get(k::EPISODIOS).and_then(entero),
+                en_emision: get(k::EN_EMISION).is_some_and(booleano),
             },
             Medio::Cancion => Propios::Cancion {
-                album: get_texto("album"),
-                duracion: get_texto("duracion"),
+                album: get_texto(k::ALBUM),
+                duracion: get_texto(k::DURACION),
             },
             Medio::Videojuego => Propios::Videojuego {
-                plataformas: get("plataformas").map(textos).unwrap_or_default(),
-                horas: get("horas")
+                plataformas: get(k::PLATAFORMAS).map(textos).unwrap_or_default(),
+                horas: get(k::HORAS)
                     .and_then(texto)
                     .and_then(|t| t.replace(',', ".").parse().ok()),
             },
             Medio::Libro => Propios::Libro {
-                paginas: get("paginas").and_then(entero),
-                editorial: get_texto("editorial"),
-                fuente: get_texto("fuente"),
+                paginas: get(k::PAGINAS).and_then(entero),
+                editorial: get_texto(k::EDITORIAL),
+                fuente: get_texto(k::FUENTE),
             },
             Medio::Otro(_) => Propios::Ninguno,
         };
-        let creador = get("creador").map(textos).unwrap_or_default();
-        let titulo_original = get_texto("titulo-original");
+        let creador = get(k::CREADOR).map(textos).unwrap_or_default();
+        let titulo_original = get_texto(k::TITULO_ORIGINAL);
         let mut plegado = orbital_vault::fold(&titulo);
         if let Some(o) = &titulo_original {
             plegado.push('\n');
@@ -551,7 +641,7 @@ impl Obra {
             titulo_original,
             anio,
             creador,
-            generos: get("generos")
+            generos: get(k::GENEROS)
                 .map(textos)
                 .unwrap_or_default()
                 .into_iter()
@@ -562,18 +652,18 @@ impl Obra {
             estado,
             puntuacion,
             puntuacion_invalida,
-            me_gusta: get("me-gusta").is_some_and(booleano),
+            me_gusta: get(k::ME_GUSTA).is_some_and(booleano),
             registros,
             agregada,
-            progreso: get_texto("progreso"),
-            tags: get("tags").map(textos).unwrap_or_default(),
+            progreso: get_texto(k::PROGRESO),
+            tags: get(k::TAGS).map(textos).unwrap_or_default(),
             propios,
             ids: IdsExternos {
-                openlibrary: get_texto("id-openlibrary"),
-                musicbrainz: get_texto("id-musicbrainz"),
-                tmdb: get_texto("id-tmdb"),
-                igdb: get_texto("id-igdb"),
-                isbn: get_texto("isbn"),
+                openlibrary: get_texto(k::ID_OPENLIBRARY),
+                musicbrainz: get_texto(k::ID_MUSICBRAINZ),
+                tmdb: get_texto(k::ID_TMDB),
+                igdb: get_texto(k::ID_IGDB),
+                isbn: get_texto(k::ISBN),
             },
             problemas: Problemas(problemas),
         }
@@ -639,6 +729,14 @@ impl Obra {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claves_en_su_lugar() {
+        for (i, k) in CLAVES.iter().enumerate() {
+            assert_eq!(indice_de_clave(k), Some(i), "{k}");
+        }
+        assert_eq!(indice_de_clave("otra"), None);
+    }
 
     fn v(k: &str, v: PropValue) -> (String, PropValue) {
         (k.to_owned(), v)

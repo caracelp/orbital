@@ -2,7 +2,7 @@
 //! memoria (research R4), y las consultas de la grilla (filtros y orden) y del Diario.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use orbital_vault::props::PropValue;
 use orbital_vault::search::SearchIndex;
@@ -19,7 +19,8 @@ pub struct Coleccion {
     pub listas: Vec<Lista>,
     /// La generación de Garden del índice con la que se armó.
     pub generacion: u64,
-    por_ruta: HashMap<RelPath, u32>,
+    /// Los índices de las obras ordenados por ruta (para buscar por bisección sin copiar rutas).
+    por_ruta: Vec<u32>,
 }
 
 /// Criterio de orden de la grilla.
@@ -142,41 +143,54 @@ pub struct EntradaDiario {
 /// Resuelve portadas con la regla de `![[…]]` sin recorrer la bóveda por cada obra: un
 /// conjunto de rutas y un mapa por nombre, armados una vez.
 struct Portadas<'a> {
-    rutas: HashSet<&'a str>,
-    por_nombre: HashMap<String, Vec<&'a RelPath>>,
+    /// Las entradas de la bóveda, ordenadas por ruta: se busca por bisección.
+    entradas: &'a [orbital_vault::Entry],
+    /// Por nombre de archivo en minúscula; se arma solo si algún enlace no se encuentra por
+    /// ruta (lo raro), así la colección no recorre ni copia la bóveda entera.
+    por_nombre: std::sync::OnceLock<HashMap<String, Vec<&'a RelPath>>>,
     carpeta_medios: &'a str,
-    raiz: &'a std::path::Path,
+    /// Portadas recién copiadas que el recorrido de la bóveda puede no tener todavía.
+    recientes: &'a [RelPath],
 }
 
 impl<'a> Portadas<'a> {
-    fn new(vault: &'a Vault, carpeta_medios: &'a str) -> Self {
-        let mut rutas = HashSet::new();
-        let mut por_nombre: HashMap<String, Vec<&RelPath>> = HashMap::new();
-        for e in vault.entries() {
-            if e.kind == EntryKind::Folder {
-                continue;
-            }
-            rutas.insert(e.path.as_str());
-            por_nombre
-                .entry(e.path.file_name().to_lowercase())
-                .or_default()
-                .push(&e.path);
-        }
+    fn new(vault: &'a Vault, carpeta_medios: &'a str, recientes: &'a [RelPath]) -> Self {
         Portadas {
-            rutas,
-            por_nombre,
+            entradas: vault.entries(),
+            por_nombre: std::sync::OnceLock::new(),
             carpeta_medios,
-            raiz: vault.root(),
+            recientes,
         }
     }
 
+    fn por_nombre(&self) -> &HashMap<String, Vec<&'a RelPath>> {
+        self.por_nombre.get_or_init(|| {
+            let mut m: HashMap<String, Vec<&RelPath>> = HashMap::new();
+            for e in self.entradas {
+                if e.kind != EntryKind::Folder {
+                    m.entry(e.path.file_name().to_lowercase())
+                        .or_default()
+                        .push(&e.path);
+                }
+            }
+            m
+        })
+    }
+
+    fn en_boveda(&self, rel: &str) -> bool {
+        self.entradas
+            .binary_search_by(|e| e.path.as_str().cmp(rel))
+            .is_ok_and(|n| self.entradas[n].kind != EntryKind::Folder)
+    }
+
     fn existe(&self, rel: &str) -> Option<RelPath> {
-        let r = RelPath::new(rel).ok()?;
-        if r.as_str().split('/').any(|c| c.starts_with('.')) {
+        if rel.split('/').any(|c| c.starts_with('.')) {
             return None;
         }
-        // Una portada recién copiada puede no estar todavía en el recorrido de la bóveda.
-        (self.rutas.contains(r.as_str()) || r.to_path(self.raiz).is_file()).then_some(r)
+        if self.en_boveda(rel) || self.recientes.iter().any(|r| r.as_str() == rel) {
+            return RelPath::new(rel).ok();
+        }
+        None
     }
 
     fn resolver(&self, nota: &RelPath, destino: &str) -> Option<RelPath> {
@@ -186,6 +200,17 @@ impl<'a> Portadas<'a> {
         }
         let dir = nota.as_str().rsplit_once('/').map_or("", |(d, _)| d);
         let unir = |base: &str, rel: &str| -> Option<String> {
+            let base = base.trim_matches('/');
+            // Lo común: sin `.`, `..` ni barras de más; se une sin partir.
+            if !rel.split('/').any(|p| matches!(p, "" | "." | "..")) {
+                let mut s = String::with_capacity(base.len() + 1 + rel.len());
+                if !base.is_empty() {
+                    s.push_str(base);
+                    s.push('/');
+                }
+                s.push_str(rel);
+                return Some(s);
+            }
             let mut partes: Vec<&str> = base.split('/').filter(|p| !p.is_empty()).collect();
             for p in rel.split('/') {
                 match p {
@@ -198,17 +223,12 @@ impl<'a> Portadas<'a> {
             }
             Some(partes.join("/"))
         };
-        let candidatos = if let Some(r) = destino.strip_prefix('/') {
-            [unir("", r), unir("wiki", r), None]
-        } else {
-            [
-                unir(dir, destino),
-                unir(self.carpeta_medios, destino),
-                unir("", destino),
-            ]
+        let (rel, bases) = match destino.strip_prefix('/') {
+            Some(r) => (r, ["", "wiki", ""]),
+            None => (destino, [dir, self.carpeta_medios, ""]),
         };
-        for c in candidatos.into_iter().flatten() {
-            if let Some(r) = self.existe(&c) {
+        for base in bases {
+            if let Some(r) = unir(base, rel).and_then(|c| self.existe(&c)) {
                 return Some(r);
             }
         }
@@ -218,7 +238,7 @@ impl<'a> Portadas<'a> {
             Some((c, n)) => (Some(c), n),
             None => (None, escrito.as_str()),
         };
-        let hits = self.por_nombre.get(nombre)?;
+        let hits = self.por_nombre().get(nombre)?;
         let mut hits: Vec<&&RelPath> = hits
             .iter()
             .filter(|p| {
@@ -237,19 +257,61 @@ impl Coleccion {
     /// Arma la colección desde el índice. Lee del disco solo las notas de lista (para sus
     /// entradas). Para otro hilo.
     pub fn desde_indice(idx: &SearchIndex, vault: &Vault) -> Coleccion {
+        Self::desde_indice_con(idx, vault, &[])
+    }
+
+    /// Como [`Coleccion::desde_indice`], contando como existentes las portadas `recientes`
+    /// (recién copiadas: el recorrido de la bóveda puede no tenerlas todavía). Sin mirar el
+    /// disco.
+    pub fn desde_indice_con(idx: &SearchIndex, vault: &Vault, recientes: &[RelPath]) -> Coleccion {
         let carpeta = vault.config().carpeta_medios().to_owned();
-        let portadas = Portadas::new(vault, &carpeta);
-        let mut obras: Vec<Obra> = Vec::new();
+        let portadas = Portadas::new(vault, &carpeta, recientes);
+        let mut de_obras: Vec<(&RelPath, &[(String, PropValue)])> = Vec::new();
         let mut listas_ruta: Vec<(RelPath, &[(String, PropValue)])> = Vec::new();
         for (ruta, doc) in idx.docs() {
             if doc.es_obra() {
-                obras.push(Obra::desde_valores(ruta.clone(), &doc.values, |nota, d| {
-                    portadas.resolver(nota, d)
-                }));
+                de_obras.push((ruta, &doc.values));
             } else if doc.es_lista_medios() {
                 listas_ruta.push((ruta.clone(), &doc.values));
             }
         }
+        // Leer las propiedades de cada obra espera a la memoria más que al procesador (están
+        // repartidas por el índice): con varios hilos, la espera se superpone.
+        let armar = |parte: &[(&RelPath, &[(String, PropValue)])]| -> Vec<Obra> {
+            parte
+                .iter()
+                .map(|(ruta, valores)| {
+                    Obra::desde_valores((*ruta).clone(), valores, |nota, d| {
+                        portadas.resolver(nota, d)
+                    })
+                })
+                .collect()
+        };
+        let hilos = if de_obras.len() < 256 {
+            1
+        } else {
+            std::thread::available_parallelism()
+                .map_or(1, std::num::NonZeroUsize::get)
+                .min(4)
+        };
+        let obras: Vec<Obra> = if hilos <= 1 {
+            armar(&de_obras)
+        } else {
+            let tramo = de_obras.len().div_ceil(hilos);
+            std::thread::scope(|s| {
+                let partes: Vec<_> = de_obras
+                    .chunks(tramo)
+                    .skip(1)
+                    .map(|p| s.spawn(|| armar(p)))
+                    .collect();
+                let mut obras = armar(&de_obras[..tramo]);
+                obras.reserve(de_obras.len() - obras.len());
+                for p in partes {
+                    obras.extend(p.join().unwrap_or_default());
+                }
+                obras
+            })
+        };
         let listas = listas_ruta
             .into_iter()
             .filter_map(|(ruta, valores)| {
@@ -277,28 +339,35 @@ impl Coleccion {
         Self::armar(obras, listas, generacion)
     }
 
-    fn armar(mut obras: Vec<Obra>, mut listas: Vec<Lista>, generacion: u64) -> Coleccion {
-        // Orden base estable (por título y ruta): las consultas parten de aquí.
-        obras.sort_by(|a, b| {
+    fn armar(obras: Vec<Obra>, mut listas: Vec<Lista>, generacion: u64) -> Coleccion {
+        // Orden base (por título y ruta): las consultas parten de aquí. Se ordenan índices y
+        // cada obra se mueve una sola vez (una obra pesa cientos de bytes).
+        let mut orden: Vec<u32> = (0..obras.len() as u32).collect();
+        orden.sort_unstable_by(|a, b| {
+            let (a, b) = (&obras[*a as usize], &obras[*b as usize]);
             a.clave_orden
                 .cmp(&b.clave_orden)
                 .then_with(|| a.ruta.cmp(&b.ruta))
         });
-        let por_ruta: HashMap<RelPath, u32> = obras
+        let mut viejas: Vec<Option<Obra>> = obras.into_iter().map(Some).collect();
+        let obras: Vec<Obra> = orden
             .iter()
-            .enumerate()
-            .map(|(i, o)| (o.ruta.clone(), i as u32))
+            .filter_map(|n| viejas[*n as usize].take())
             .collect();
+        let mut por_ruta: Vec<u32> = (0..obras.len() as u32).collect();
+        por_ruta.sort_unstable_by(|a, b| obras[*a as usize].ruta.cmp(&obras[*b as usize].ruta));
         // Enlaces de las listas: por nombre de la nota (sin distinguir mayúsculas) o por ruta.
-        let mut por_nombre: HashMap<String, u32> = HashMap::with_capacity(obras.len());
-        for (i, o) in obras.iter().enumerate() {
-            let n = o.ruta.file_name();
-            let stem = n.rsplit_once('.').map_or(n, |(s, _)| s).to_lowercase();
-            por_nombre.entry(stem).or_insert(i as u32);
-        }
-        for l in &mut listas {
-            for e in &mut l.entradas {
-                e.obra = resolver_destino(&e.destino, &por_nombre, &obras);
+        if listas.iter().any(|l| !l.entradas.is_empty()) {
+            let mut por_nombre: HashMap<String, u32> = HashMap::with_capacity(obras.len());
+            for (i, o) in obras.iter().enumerate() {
+                let n = o.ruta.file_name();
+                let stem = n.rsplit_once('.').map_or(n, |(s, _)| s).to_lowercase();
+                por_nombre.entry(stem).or_insert(i as u32);
+            }
+            for l in &mut listas {
+                for e in &mut l.entradas {
+                    e.obra = resolver_destino(&e.destino, &por_nombre, &obras);
+                }
             }
         }
         listas.sort_by(|a, b| {
@@ -316,7 +385,7 @@ impl Coleccion {
 
     /// El índice de una obra por la ruta de su nota.
     pub fn indice_de(&self, ruta: &RelPath) -> Option<u32> {
-        self.por_ruta.get(ruta).copied()
+        buscar_ruta(&self.obras, &self.por_ruta, ruta.as_str())
     }
 
     /// Las obras que cumplen la consulta, en su orden, como índices en `salida` (se reusa).
@@ -494,6 +563,13 @@ fn lista_desde(ruta: RelPath, valores: &[(String, PropValue)], texto: &str) -> L
 }
 
 /// La obra de un destino de wikilink: por ruta (si lleva carpeta) o por nombre de nota.
+fn buscar_ruta(obras: &[Obra], por_ruta: &[u32], ruta: &str) -> Option<u32> {
+    por_ruta
+        .binary_search_by(|n| obras[*n as usize].ruta.as_str().cmp(ruta))
+        .ok()
+        .map(|k| por_ruta[k])
+}
+
 fn resolver_destino(
     destino: &str,
     por_nombre: &HashMap<String, u32>,

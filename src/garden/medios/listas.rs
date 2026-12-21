@@ -406,15 +406,7 @@ impl Medios {
                     return glib::Propagation::Stop;
                 }
                 if let Some(i) = debil.upgrade() {
-                    let d = destino as usize;
-                    Medios(i).operar_lista(
-                        Box::new(move |v| {
-                            if pos < v.len() && d < v.len() {
-                                v.swap(pos, d);
-                            }
-                        }),
-                        Some(d),
-                    );
+                    Medios(i).mover_entrada(pos, destino as usize);
                 }
                 glib::Propagation::Stop
             });
@@ -437,6 +429,19 @@ impl Medios {
         {
             f.grab_focus();
         }
+    }
+
+    /// Cambia de lugar dos entradas de la lista elegida (`Alt+↑`/`Alt+↓`); el foco sigue a la
+    /// entrada movida.
+    pub(super) fn mover_entrada(&self, pos: usize, d: usize) {
+        self.operar_lista(
+            Box::new(move |v| {
+                if pos < v.len() && d < v.len() {
+                    v.swap(pos, d);
+                }
+            }),
+            Some(d),
+        );
     }
 
     /// Aplica una operación a las entradas de la lista elegida y la reescribe.
@@ -571,5 +576,36 @@ impl Medios {
             glib::idle_add_local_once(move || p.unparent());
         });
         pop.popup();
+    }
+}
+
+/// Para las pruebas GTK (082).
+#[cfg(test)]
+impl Medios {
+    /// Elige la lista de esa nota y la muestra.
+    pub fn prueba_elegir_lista(&self, ruta: &str) {
+        *self.0.listas.elegida.borrow_mut() = RelPath::new(ruta).ok();
+        self.mostrar_vista("listas");
+        self.rearmar_listas();
+    }
+
+    /// Mueve una entrada de la lista elegida, como `Alt+↓` en la fila `pos`.
+    pub fn prueba_mover(&self, pos: usize, d: usize) {
+        self.mover_entrada(pos, d);
+    }
+
+    /// Si todas las entradas de la lista elegida encuentran su obra.
+    pub fn lista_sin_faltantes(&self) -> bool {
+        self.lista_elegida()
+            .is_some_and(|(k, col)| col.listas[k].entradas.iter().all(|e| e.obra.is_some()))
+    }
+
+    /// Cuántas listas hay y cuántas filas muestra la lista elegida.
+    pub fn prueba_listas(&self) -> (usize, i32) {
+        let mut filas = 0;
+        while self.0.listas.entradas.row_at_index(filas).is_some() {
+            filas += 1;
+        }
+        (self.0.coleccion.borrow().listas.len(), filas)
     }
 }

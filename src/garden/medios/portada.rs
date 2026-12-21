@@ -89,8 +89,11 @@ pub fn copiar(
             },
         ),
         Plan::Reducir { ancho, alto } => {
-            let pb =
-                Pixbuf::from_file(origen).map_err(|e| format!("No se pudo leer la imagen: {e}"))?;
+            // Se decodifica ya achicada (el cargador de JPEG escala al leer): una foto de
+            // 4000×6000 no pasa por 96 MB de píxeles enteros.
+            let lado = ancho.max(alto);
+            let pb = Pixbuf::from_file_at_scale(origen, lado, lado, true)
+                .map_err(|e| format!("No se pudo leer la imagen: {e}"))?;
             let pb = pb.apply_embedded_orientation().unwrap_or(pb);
             // La orientación puede haber girado la imagen: se respeta su proporción final.
             let (w, h) = if (pb.width() > pb.height()) == (ancho > alto) {
@@ -98,9 +101,12 @@ pub fn copiar(
             } else {
                 (alto, ancho)
             };
-            let pb = pb
-                .scale_simple(w, h, gtk::gdk_pixbuf::InterpType::Hyper)
-                .ok_or("No se pudo reducir la imagen")?;
+            let pb = if (pb.width(), pb.height()) == (w, h) {
+                pb
+            } else {
+                pb.scale_simple(w, h, gtk::gdk_pixbuf::InterpType::Hyper)
+                    .ok_or("No se pudo reducir la imagen")?
+            };
             if pb.has_alpha() {
                 (
                     pb.save_to_bufferv("png", &[("compression", "9")])
@@ -146,6 +152,116 @@ pub async fn elegir_y_copiar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SC-005: una foto de 4000×6000 se copia reducida a 600×900 y pesa menos de 300 KB. La
+    /// copia corre fuera del hilo de GTK (`elegir_y_copiar`); aquí se mide cuánto tarda.
+    #[test]
+    #[ignore = "lento: arma y codifica una imagen de 24 Mpx"]
+    fn portada_de_4000_por_6000() {
+        use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
+        let dir = std::env::temp_dir().join(format!("orbital-082-sc005-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("wiki")).unwrap();
+        std::fs::create_dir_all(dir.join("raw")).unwrap();
+        let (w, h) = (4000usize, 6000usize);
+        // Ruido suave (como una foto): no se comprime a casi nada.
+        let mut px = vec![0u8; w * h * 3];
+        let mut x = 0x2545_f491_u32;
+        for (k, p) in px.iter_mut().enumerate() {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            let fila = (k / (w * 3)) as u32;
+            *p = ((fila / 23 + (k as u32 % (w as u32 * 3)) / 37) as u8)
+                .wrapping_add((x >> 28) as u8);
+        }
+        let pb = Pixbuf::from_bytes(
+            &gtk::glib::Bytes::from_owned(px),
+            Colorspace::Rgb,
+            false,
+            8,
+            w as i32,
+            h as i32,
+            (w * 3) as i32,
+        );
+        let origen = dir.join("foto.jpg");
+        pb.savev(&origen, "jpeg", &[("quality", "92")]).unwrap();
+        drop(pb);
+        let peso_origen = std::fs::metadata(&origen).unwrap().len();
+        let vault = orbital_vault::open(&dir).unwrap();
+        let t = std::time::Instant::now();
+        let rel = copiar(&vault, &origen, "Una foto grande", Some(2026)).unwrap();
+        let tiempo = t.elapsed();
+        let copia = rel.to_path(&dir);
+        let peso = std::fs::metadata(&copia).unwrap().len();
+        let (_, cw, ch) = Pixbuf::file_info(&copia).unwrap();
+        eprintln!(
+            "SC-005: {} KiB → {} KiB, {cw}×{ch}, {tiempo:?}",
+            peso_origen / 1024,
+            peso / 1024
+        );
+        assert_eq!((cw, ch), (600, 900));
+        assert!(peso < PESO, "{peso} bytes");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Mediciones (no corre en `cargo test`): reemplaza las portadas sintéticas de una bóveda
+    /// generada por `generar-medios` con portadas importadas por [`copiar`], el mismo camino
+    /// que la ficha, desde las fotos de `ORBITAL_FUENTES` (se usan en rueda).
+    /// `ORBITAL_IMPORTAR=<bóveda> ORBITAL_FUENTES=<carpeta> cargo test importar_portadas -- --ignored`
+    #[test]
+    #[ignore]
+    fn importar_portadas() {
+        let (Some(raiz), Some(fuentes)) = (
+            std::env::var_os("ORBITAL_IMPORTAR"),
+            std::env::var_os("ORBITAL_FUENTES"),
+        ) else {
+            return;
+        };
+        let vault = orbital_vault::open(Path::new(&raiz)).expect("bóveda");
+        let mut fotos: Vec<PathBuf> = std::fs::read_dir(&fuentes)
+            .expect("fuentes")
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        fotos.sort();
+        let dir = Path::new(&raiz).join("wiki/garden/medios");
+        let portadas = dir.join("portadas");
+        let mut n = 0;
+        let mut notas: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .expect("medios")
+            .flatten()
+            .filter(|e| e.path() != portadas)
+            .flat_map(|e| std::fs::read_dir(e.path()).into_iter().flatten().flatten())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "md"))
+            .collect();
+        notas.sort();
+        let inicio = std::time::Instant::now();
+        for nota in notas {
+            let texto = std::fs::read_to_string(&nota).unwrap();
+            let Some(i) = texto.find("[[portadas/obra-") else {
+                continue;
+            };
+            let fin = i + texto[i..].find("]]").unwrap();
+            let vieja = &texto[i + 2..fin];
+            let titulo = nota.file_stem().unwrap().to_string_lossy().into_owned();
+            let rel = copiar(&vault, &fotos[n % fotos.len()], &titulo, None).expect("copia");
+            let nueva = &rel.as_str()[rel.as_str().find("portadas/").unwrap()..];
+            let _ = std::fs::remove_file(dir.join(vieja));
+            std::fs::write(&nota, texto.replace(vieja, nueva)).unwrap();
+            n += 1;
+        }
+        let pesos: u64 = std::fs::read_dir(&portadas)
+            .unwrap()
+            .flatten()
+            .map(|e| e.metadata().unwrap().len())
+            .sum();
+        eprintln!(
+            "{n} portadas importadas en {:?}; {} KiB en total",
+            inicio.elapsed(),
+            pesos / 1024
+        );
+    }
 
     #[test]
     fn regla_del_contrato() {

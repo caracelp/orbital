@@ -4,9 +4,16 @@
 //!
 //! La portada se pide a `imagenes` (fuera del hilo de GTK, con caché) al tamaño en píxeles del
 //! dispositivo; mientras no llega, se ve el bloque de color.
+//!
+//! Armar una celda (`bind`) solo anota qué obra muestra: los datos se leen y la portada se pide
+//! la primera vez que la celda se dibuja. La grilla mantiene armadas muchas más celdas que las
+//! que se ven (hasta 30 filas); así filtrar u ordenar no lee ni decodifica las de fuera de la
+//! pantalla, y las portadas visibles se piden primero. Una celda que se recicla cancela su
+//! pedido si todavía no empezó a decodificarse.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gtk::{gdk, glib, graphene, gsk, pango, prelude::*, subclass::prelude::*};
 use orbital_garden::Obra;
@@ -61,9 +68,14 @@ impl Datos {
     }
 }
 
+/// De dónde saca la celda los datos de la obra `n` (al dibujarse).
+pub type Proveedor = Rc<dyn Fn(u32) -> Option<Datos>>;
+
 thread_local! {
     /// Portadas pedidas que todavía no llegaron (medición de SC-002).
     pub static PENDIENTES: Cell<usize> = const { Cell::new(0) };
+    /// Portadas pedidas al decodificador (mediciones).
+    pub static PEDIDAS: Cell<usize> = const { Cell::new(0) };
 }
 
 mod imp {
@@ -78,6 +90,14 @@ mod imp {
         pub compacta: Cell<bool>,
         /// La obra mostrada (índice en la colección).
         pub obra: Cell<u32>,
+        /// De dónde salen los datos de `obra` (grilla y lista; el Diario y las listas los dan).
+        pub proveedor: RefCell<Option<Proveedor>>,
+        /// Si `datos` ya son los de la obra mostrada.
+        pub cargada: Cell<bool>,
+        /// Si la portada ya se pidió para la obra mostrada.
+        pub pedida: Cell<bool>,
+        /// El pedido de la portada en curso: se cancela al reciclar la celda.
+        pub cancelar: RefCell<Option<crate::imagenes::Cancelador>>,
     }
 
     #[glib::object_subclass]
@@ -107,6 +127,7 @@ mod imp {
         }
 
         fn snapshot(&self, s: &gtk::Snapshot) {
+            self.obj().preparar();
             if self.compacta.get() {
                 self.dibujar_fila(s);
             } else {
@@ -271,16 +292,49 @@ impl Celda {
         c
     }
 
-    /// Muestra una obra; pide la portada si hace falta.
-    pub fn mostrar(&self, datos: Datos) {
+    /// La celda lee sus datos de `p` (grilla y lista de la colección).
+    pub fn set_proveedor(&self, p: Proveedor) {
+        *self.imp().proveedor.borrow_mut() = Some(p);
+    }
+
+    /// Muestra la obra `n` del proveedor: no lee nada hasta dibujarse.
+    pub fn mostrar_obra(&self, n: u32) {
+        self.soltar();
         let imp = self.imp();
-        let turno = imp.turno.get().wrapping_add(1);
-        imp.turno.set(turno);
-        let portada = datos.portada.clone();
-        *imp.datos.borrow_mut() = datos;
-        *imp.textura.borrow_mut() = None;
+        imp.obra.set(n);
+        imp.cargada.set(false);
         self.queue_draw();
-        let Some(ruta) = portada else { return };
+    }
+
+    /// Muestra una obra con sus datos ya armados; la portada se pide al dibujarse.
+    pub fn mostrar(&self, datos: Datos) {
+        self.soltar();
+        let imp = self.imp();
+        *imp.datos.borrow_mut() = datos;
+        imp.cargada.set(true);
+        self.queue_draw();
+    }
+
+    /// Antes de dibujar: los datos de la obra y el pedido de la portada, si faltan.
+    fn preparar(&self) {
+        let imp = self.imp();
+        if !imp.cargada.get() {
+            imp.cargada.set(true);
+            let p = imp.proveedor.borrow().clone();
+            *imp.datos.borrow_mut() = p.and_then(|p| p(imp.obra.get())).unwrap_or_default();
+        }
+        if !imp.pedida.get() {
+            imp.pedida.set(true);
+            self.pedir_portada();
+        }
+    }
+
+    fn pedir_portada(&self) {
+        let imp = self.imp();
+        let turno = imp.turno.get();
+        let Some(ruta) = imp.datos.borrow().portada.clone() else {
+            return;
+        };
         let escala = self.scale_factor().max(1);
         let (w, h) = if imp.compacta.get() {
             (MINI_ANCHO as i32, MINI_ALTO as i32)
@@ -296,18 +350,22 @@ impl Celda {
             return;
         }
         PENDIENTES.with(|p| p.set(p.get() + 1));
+        PEDIDAS.with(|p| p.set(p.get() + 1));
         let debil = self.downgrade();
-        crate::imagenes::pedir_con(&ruta, w, h, aj, move |t| {
+        let cancelador = crate::imagenes::pedir_cancelable(&ruta, w, h, aj, move |t| {
             PENDIENTES.with(|p| p.set(p.get().saturating_sub(1)));
             let Some(c) = debil.upgrade() else { return };
             if c.imp().turno.get() != turno {
                 return;
             }
+            // Ya llegó: no hay nada que cancelar.
+            drop(c.imp().cancelar.take());
             if let Some(t) = t {
                 *c.imp().textura.borrow_mut() = Some(t);
                 c.queue_draw();
             }
         });
+        *imp.cancelar.borrow_mut() = cancelador;
     }
 
     /// La obra mostrada (índice en la colección).
@@ -315,15 +373,16 @@ impl Celda {
         self.imp().obra.get()
     }
 
-    pub fn set_obra(&self, n: u32) {
-        self.imp().obra.set(n);
-    }
-
-    /// Deja de esperar la portada (la celda se recicla).
+    /// Deja de esperar la portada (la celda se recicla): si el pedido todavía no empezó a
+    /// decodificarse, ya no se decodifica.
     pub fn soltar(&self) {
         let imp = self.imp();
         imp.turno.set(imp.turno.get().wrapping_add(1));
+        imp.pedida.set(false);
         *imp.textura.borrow_mut() = None;
+        if let Some(c) = imp.cancelar.take() {
+            c.cancelar();
+        }
     }
 
     /// Para las pruebas: si ya tiene la portada.

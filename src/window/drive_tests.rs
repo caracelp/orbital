@@ -671,3 +671,121 @@ fn drive_pendientes_progreso_cola_y_abrir_con() {
         let _ = std::fs::remove_dir_all(root.parent().unwrap());
     });
 }
+
+/// 082 (T042): la portada de una obra está «solo en Drive». Sin conexión la grilla muestra el
+/// bloque de color y no pide nada; con conexión, abrir la ficha baja esa portada sola.
+#[test]
+#[ignore = "requiere GTK"]
+fn drive_portada_de_garden_solo_en_drive() {
+    let app = app_de_prueba();
+    app.register(None::<&gio::Cancellable>).unwrap();
+    glib::MainContext::default().block_on(async {
+        let srv = ServidorFalso::iniciar();
+        let base =
+            std::env::temp_dir().join(format!("orbital-082-drive-{}", glib::uuid_string_random()));
+        let root = base.join("boveda");
+        let dir = base.join("estado");
+        let pelis = root.join("wiki/garden/medios/peliculas");
+        std::fs::create_dir_all(&pelis).unwrap();
+        std::fs::create_dir_all(root.join("raw")).unwrap();
+        let obra = |titulo: &str, portada: &str| {
+            std::fs::write(
+                pelis.join(format!("{titulo}.md")),
+                format!(
+                    "---\ntype: obra\nmedio: pelicula\ntitle: {titulo}\nportada: \"[[{portada}]]\"\n---\n"
+                ),
+            )
+            .unwrap();
+        };
+        obra("Nosferatu", "Nosferatu.png");
+        obra("Metropolis", "Metropolis.png");
+        let mut c = cliente(&srv.url);
+        conectar(&mut c, &root, &dir, CUENTA, Destino::Nueva("Prueba".into())).unwrap();
+        let cfg = Config {
+            papelera: orbital_drive::Papelera::Boveda,
+            dir_estado: dir.clone(),
+            dir_cache: dir.join("cache"),
+            ..Config::new(&root)
+        };
+        let mut s = Sincronizador::new(
+            cfg,
+            cliente(&srv.url),
+            orbital_drive::Estado::leer(&dir).unwrap().unwrap(),
+            orbital_drive::Conexion::leer(&root).unwrap().unwrap(),
+            Box::new(|_| {}),
+        );
+        s.predeterminados(
+            orbital_drive::reglas::Ubicacion::Ambos,
+            orbital_drive::reglas::Ubicacion::SoloDrive,
+        );
+        s.ciclo().unwrap();
+        let raiz = s.estado.raiz.clone();
+        // Dos portadas subidas desde otro equipo: quedan «solo en Drive».
+        let png = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 60, 90)
+            .unwrap();
+        png.fill(0xd0_40_80_ff);
+        let png = png.save_to_bufferv("png", &[]).unwrap();
+        {
+            let mut d = srv.datos();
+            let medios = d.buscar("wiki/garden/medios", &raiz).unwrap();
+            d.crear(&medios, "Nosferatu.png", &png, "Web");
+            d.crear(&medios, "Metropolis.png", &png, "Web");
+        }
+        s.pedir_completa();
+        s.ciclo().unwrap();
+        s.ciclo().unwrap();
+        assert_eq!(s.estado.marcadores().len(), 2);
+        drop(s);
+        *drive::PRUEBA.lock().unwrap() = Some((srv.url.clone(), dir.clone()));
+        let window = Window::new(&app);
+        window.set_persist(false);
+        window.0.window.set_default_size(1100, 800);
+        window.present();
+        let (v, tree, meta) = prepare(orbital_vault::open(&root).unwrap());
+        window.show_vault(v, tree, meta);
+        esperar("el motor arranca", || window.drive_activo()).await;
+        let w = window.clone();
+        esperar("el resumen llega", move || {
+            w.0.drive.borrow().resumen.is_some()
+        })
+        .await;
+        // Sin conexión: la grilla con bloques de color, sin pedidos.
+        srv.datos().caido = true;
+        window.drive_orden(orbital_drive::Orden::Red(false));
+        let w = window.clone();
+        esperar("sin conexión", move || !w.drive_en_linea()).await;
+        let medios = window.entrar_garden().expect("hay bóveda");
+        esperar("la colección", || medios.resultados() == 2).await;
+        glib::timeout_future(std::time::Duration::from_millis(500)).await;
+        assert!(window.0.drive.borrow().pedidos.is_empty(), "la grilla no baja nada");
+        let copia = RelPath::new("wiki/garden/medios/Nosferatu.png")
+            .unwrap()
+            .to_path(&root);
+        assert!(!copia.exists());
+        // Con conexión, la ficha de Nosferatu baja su portada (y solo esa).
+        srv.datos().caido = false;
+        window.drive_orden(orbital_drive::Orden::Red(true));
+        let w = window.clone();
+        esperar("en línea", move || w.drive_en_linea()).await;
+        glib::timeout_future(std::time::Duration::from_millis(300)).await;
+        assert!(window.0.drive.borrow().pedidos.is_empty(), "ni al volver la red");
+        let n = medios
+            .indice_de("wiki/garden/medios/peliculas/Nosferatu.md")
+            .unwrap();
+        medios.prueba_abrir_ficha(n);
+        let c2 = copia.clone();
+        esperar("la portada bajada", move || c2.is_file()).await;
+        let m = medios.clone();
+        esperar("la ficha la muestra", move || m.prueba_portada_visible()).await;
+        assert!(
+            !RelPath::new("wiki/garden/medios/Metropolis.png")
+                .unwrap()
+                .to_path(&root)
+                .exists(),
+            "la otra portada sigue sin bajar"
+        );
+        window.0.window.destroy();
+        *drive::PRUEBA.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(base);
+    });
+}

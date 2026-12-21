@@ -53,6 +53,8 @@ pub(crate) struct Inner {
     /// Medición (`ORBITAL_MEDIR_GARDEN=1`): cuándo empezó a construirse.
     medir: Option<Instant>,
     guardar_estado_pedido: Cell<bool>,
+    /// Portadas copiadas en esta sesión: cuentan aunque el recorrido de la bóveda no las tenga.
+    recientes: RefCell<Vec<RelPath>>,
 }
 
 /// El módulo Medios.
@@ -86,6 +88,24 @@ pub fn marca(desde: Option<Instant>, que: &str) {
 
 pub fn midiendo() -> bool {
     std::env::var_os("ORBITAL_MEDIR_GARDEN").is_some()
+}
+
+/// Medición: llama a `hecho` cuando termina de pintarse el próximo cuadro de `w`.
+fn al_pintar(w: &impl IsA<gtk::Widget>, hecho: impl FnOnce() + 'static) {
+    let hecho = Rc::new(RefCell::new(Some(hecho)));
+    w.add_tick_callback(move |_, reloj| {
+        let id: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
+        let (id2, reloj2, hecho) = (id.clone(), reloj.clone(), hecho.clone());
+        id.set(Some(reloj.connect_after_paint(move |_| {
+            if let Some(f) = hecho.borrow_mut().take() {
+                f();
+            }
+            if let Some(i) = id2.take() {
+                reloj2.disconnect(i);
+            }
+        })));
+        glib::ControlFlow::Break
+    });
 }
 
 impl Medios {
@@ -188,6 +208,7 @@ impl Medios {
             cargada: Cell::new(false),
             medir,
             guardar_estado_pedido: Cell::new(false),
+            recientes: RefCell::default(),
         }));
         m.conectar(estado);
         marca(medir, "armazón de Medios");
@@ -202,13 +223,24 @@ impl Medios {
                 let i = debil.upgrade()?;
                 let raiz = i.anfitrion.boveda()?.root().to_path_buf();
                 let col = i.coleccion.borrow();
-                let o = col.obras.get(n as usize)?;
-                Some((celda::Datos::de(o, &raiz), o.descripcion_accesible()))
-            }) as grilla::Proveedor
+                Some(celda::Datos::de(col.obras.get(n as usize)?, &raiz))
+            }) as celda::Proveedor
         };
-        i.grilla
-            .set_factory(Some(&grilla::fabrica(false, proveedor.clone())));
-        i.lista.set_factory(Some(&grilla::fabrica(true, proveedor)));
+        let nombre = {
+            let debil = Rc::downgrade(&self.0);
+            Rc::new(move |n: u32| {
+                let i = debil.upgrade()?;
+                let col = i.coleccion.borrow();
+                Some(col.obras.get(n as usize)?.descripcion_accesible())
+            }) as grilla::Nombre
+        };
+        i.grilla.set_factory(Some(&grilla::fabrica(
+            false,
+            proveedor.clone(),
+            nombre.clone(),
+        )));
+        i.lista
+            .set_factory(Some(&grilla::fabrica(true, proveedor, nombre)));
         for vista in [i.grilla.upcast_ref::<gtk::Widget>(), i.lista.upcast_ref()] {
             self.teclas_de_coleccion(vista);
         }
@@ -373,11 +405,12 @@ impl Medios {
         i.armando.set(true);
         let this = self.clone();
         let medir = i.medir.filter(|_| !i.cargada.get());
+        let recientes = i.recientes.borrow().clone();
         glib::spawn_future_local(async move {
             let t0 = Instant::now();
             let col = gio::spawn_blocking(move || {
                 let idx = indice.read().ok()?;
-                Some(Coleccion::desde_indice(&idx, &vault))
+                Some(Coleccion::desde_indice_con(&idx, &vault, &recientes))
             })
             .await
             .ok()
@@ -446,10 +479,9 @@ impl Medios {
         if primera && let Some(t) = medir {
             marca(Some(t), "grilla con bloques de color (consulta y volcado)");
             let this = self.clone();
-            i.grilla.add_tick_callback(move |_, _| {
+            al_pintar(&i.grilla, move || {
                 marca(Some(t), "primer cuadro de la grilla");
                 this.esperar_portadas(t);
-                glib::ControlFlow::Break
             });
         }
         self.mostrar_ficha_actual();
@@ -465,7 +497,8 @@ impl Medios {
     fn esperar_portadas(&self, t: Instant) {
         glib::timeout_add_local(std::time::Duration::from_millis(4), move || {
             if celda::PENDIENTES.with(Cell::get) == 0 {
-                marca(Some(t), "portadas visibles");
+                let n = celda::PEDIDAS.with(|p| p.replace(0));
+                marca(Some(t), &format!("portadas visibles ({n} pedidas)"));
                 glib::ControlFlow::Break
             } else if t.elapsed().as_secs() > 10 {
                 marca(Some(t), "portadas visibles (tiempo agotado)");
@@ -500,6 +533,13 @@ impl Medios {
                 t0.elapsed().as_secs_f64() * 1000.0,
                 armado.as_secs_f64() * 1000.0
             );
+            al_pintar(&i.forma, move || {
+                let n = celda::PEDIDAS.with(|p| p.replace(0));
+                marca(
+                    Some(t0),
+                    &format!("consulta hasta el cuadro pintado ({n} portadas pedidas)"),
+                );
+            });
         }
         let texto = if !i.cargada.get() {
             String::new()
@@ -890,7 +930,7 @@ impl Medios {
     }
 
     /// Corre consultas típicas sobre la colección; `aplicar_consulta` imprime cada tiempo.
-    pub fn medir_consultas(&self) {
+    pub async fn medir_consultas(&self) {
         let original = self.0.consulta.borrow().clone();
         type Paso = (&'static str, fn(&mut Consulta));
         let pasos: [Paso; 8] = [
@@ -918,6 +958,8 @@ impl Medios {
             f(&mut self.0.consulta.borrow_mut());
             self.poner_barra();
             self.aplicar_consulta(false);
+            // Que se pinte (y lleguen las portadas) antes del paso siguiente.
+            glib::timeout_future(std::time::Duration::from_millis(700)).await;
         }
         *self.0.consulta.borrow_mut() = original;
         self.poner_barra();
@@ -927,6 +969,26 @@ impl Medios {
 
 #[cfg(test)]
 impl Medios {
+    /// Lo que muestra la grilla (índices de obra) y lo que da `Coleccion::consultar` con la
+    /// consulta actual.
+    pub fn prueba_resultado(&self) -> (Vec<u32>, Vec<u32>) {
+        let modelo: Vec<u32> = (0..self.0.store.n_items())
+            .filter_map(|k| self.0.store.item(k).and_downcast::<grilla::Fila>())
+            .map(|f| f.a())
+            .collect();
+        let mut esperado = Vec::new();
+        self.0
+            .coleccion
+            .borrow()
+            .consultar(&self.0.consulta.borrow(), &mut esperado);
+        (modelo, esperado)
+    }
+
+    /// `Intro` sobre la celda `pos` de la grilla.
+    pub fn prueba_activar(&self, pos: u32) {
+        self.0.grilla.emit_by_name::<()>("activate", &[&pos]);
+    }
+
     /// Cuántas obras muestra la colección (0 hasta que carga).
     pub fn resultados(&self) -> u32 {
         self.0.store.n()

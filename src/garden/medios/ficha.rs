@@ -635,11 +635,35 @@ impl Medios {
             return;
         };
         f.portada_marco.set_visible_child_name("vacia");
+        let ruta = p.to_path(&raiz);
+        // Una portada «solo en Drive» sin copia: la ficha (no la grilla) la pide, y se vuelve a
+        // poner al llegar si la ficha sigue en esa obra.
+        let debil = Rc::downgrade(&self.0);
+        let (rel, iniciales2) = (p.clone(), iniciales.to_owned());
+        let pedida = crate::drive_remoto::traer(&ruta, move || {
+            let Some(i) = debil.upgrade() else { return };
+            let m = Medios(i);
+            let sigue = m.0.ficha.actual.borrow().as_ref().is_some_and(|a| {
+                let col = m.0.coleccion.borrow();
+                col.indice_de(a)
+                    .and_then(|n| col.obras[n as usize].portada.as_ref())
+                    == Some(&rel)
+            });
+            if sigue {
+                if let Some(raiz) = m.raiz_boveda() {
+                    crate::imagenes::invalidar(&rel.to_path(&raiz));
+                }
+                m.poner_portada(Some(&rel), &iniciales2);
+            }
+        });
+        if pedida {
+            return;
+        }
         let escala = f.widget.scale_factor().max(1);
         let pic = f.portada.clone();
         let marco = f.portada_marco.clone();
         crate::imagenes::pedir_con(
-            &p.to_path(&raiz),
+            &ruta,
             200 * escala,
             300 * escala,
             crate::imagenes::Ajuste::Cubrir,
@@ -1032,7 +1056,9 @@ impl Medios {
             match res {
                 Ok(rel) => {
                     *this.0.ficha.borrador.borrow_mut() = None;
-                    *this.0.ficha.actual.borrow_mut() = Some(rel.clone());
+                    // Sin obra actual: al elegirla, la ficha se vuelve a poner entera (con los
+                    // controles de una obra, no los del borrador).
+                    *this.0.ficha.actual.borrow_mut() = None;
                     this.0.split.set_show_sidebar(false);
                     this.0.anfitrion.escrito(&rel);
                     this.0.anfitrion.aviso("Obra agregada");
@@ -1094,6 +1120,7 @@ impl Medios {
                 None => {}
                 Some(Err(e)) => this.0.anfitrion.aviso(&e),
                 Some(Ok(rel)) => {
+                    this.0.recientes.borrow_mut().push(rel.clone());
                     this.0.anfitrion.escrito(&rel);
                     let nueva = this.0.ficha.borrador.borrow_mut().as_mut().map(|b| {
                         b.portada = Some(rel.clone());
@@ -1222,6 +1249,56 @@ impl Medios {
                     .aviso(&format!("No se pudo guardar la reseña: {e}")),
             }
         });
+    }
+}
+
+/// Para las pruebas GTK (082): el borrador y la ficha como los usan los controles.
+#[cfg(test)]
+impl Medios {
+    pub fn prueba_borrador(&self, f: impl FnOnce(&mut ObraNueva)) {
+        if let Some(b) = self.0.ficha.borrador.borrow_mut().as_mut() {
+            f(b);
+        }
+        self.poner_grupos_nueva();
+    }
+
+    /// «Guardar» de la obra nueva.
+    pub fn prueba_guardar_nueva(&self) {
+        self.0.ficha.guardar.emit_clicked();
+    }
+
+    /// La obra de la ficha, su título y su detalle.
+    pub fn prueba_ficha(&self) -> (Option<RelPath>, String, String) {
+        let f = &self.0.ficha;
+        (
+            f.actual.borrow().clone(),
+            f.titulo.label().to_string(),
+            f.detalle.label().to_string(),
+        )
+    }
+
+    /// Las estrellas de la ficha, como un clic.
+    pub fn prueba_estrellas(&self, medias: u8) {
+        self.0.ficha.estrellas.elegir(medias);
+    }
+
+    /// Abre la ficha de la obra `n`.
+    pub fn prueba_abrir_ficha(&self, n: u32) {
+        self.abrir_ficha(n);
+    }
+
+    pub fn prueba_cerrar_ficha(&self) {
+        self.cerrar_ficha();
+    }
+
+    /// Si la ficha muestra la imagen de la portada (no el bloque de color).
+    pub fn prueba_portada_visible(&self) -> bool {
+        self.0.ficha.portada_marco.visible_child_name().as_deref() == Some("imagen")
+    }
+
+    /// El botón «Me gusta» de la ficha.
+    pub fn prueba_me_gusta(&self, on: bool) {
+        self.0.ficha.me_gusta.set_active(on);
     }
 }
 
