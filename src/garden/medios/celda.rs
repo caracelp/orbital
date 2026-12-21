@@ -76,6 +76,8 @@ thread_local! {
     pub static PENDIENTES: Cell<usize> = const { Cell::new(0) };
     /// Portadas pedidas al decodificador (mediciones).
     pub static PEDIDAS: Cell<usize> = const { Cell::new(0) };
+    /// Medición: celdas dibujadas y lo que tardaron (en microsegundos) desde la última lectura.
+    pub static DIBUJADAS: Cell<(usize, u64)> = const { Cell::new((0, 0)) };
 }
 
 mod imp {
@@ -98,6 +100,10 @@ mod imp {
         pub pedida: Cell<bool>,
         /// El pedido de la portada en curso: se cancela al reciclar la celda.
         pub cancelar: RefCell<Option<crate::imagenes::Cancelador>>,
+        /// Los textos ya compuestos (título, detalle, iniciales, tipo): dibujar de nuevo la
+        /// misma obra no vuelve a componerlos. Se descartan al cambiar de obra o de ancho.
+        pub capas: RefCell<[Option<pango::Layout>; 4]>,
+        pub ancho_capas: Cell<i32>,
     }
 
     #[glib::object_subclass]
@@ -127,16 +133,38 @@ mod imp {
         }
 
         fn snapshot(&self, s: &gtk::Snapshot) {
+            let t0 = std::time::Instant::now();
             self.obj().preparar();
             if self.compacta.get() {
                 self.dibujar_fila(s);
             } else {
                 self.dibujar_poster(s);
             }
+            let us = t0.elapsed().as_micros() as u64;
+            DIBUJADAS.with(|d| {
+                let (n, t) = d.get();
+                d.set((n + 1, t + us));
+            });
         }
     }
 
+    /// Lugares de [`Celda::capas`].
+    const TITULO: usize = 0;
+    const DETALLE: usize = 1;
+    const INICIALES: usize = 2;
+    const TIPO: usize = 3;
+
     impl Celda {
+        /// La capa `k`, compuesta la primera vez.
+        fn capa(&self, k: usize, hacer: impl FnOnce() -> pango::Layout) -> pango::Layout {
+            if let Some(l) = &self.capas.borrow()[k] {
+                return l.clone();
+            }
+            let l = hacer();
+            self.capas.borrow_mut()[k] = Some(l.clone());
+            l
+        }
+
         fn texto(&self, t: &str, ancho: i32, chico: bool) -> pango::Layout {
             let w = self.obj();
             let l = w.create_pango_layout(Some(t));
@@ -166,16 +194,27 @@ mod imp {
                     w,
                     h,
                 );
-                s.append_scaled_texture(t, gsk::ScalingFilter::Trilinear, &dest);
+                // Ya viene decodificada al tamaño del dispositivo: lineal alcanza (trilineal arma
+                // mipmaps de cada portada al subirla).
+                s.append_scaled_texture(t, gsk::ScalingFilter::Linear, &dest);
             } else {
                 let tono = crate::style::GARDEN_TONOS[d.tono % crate::style::GARDEN_TONOS.len()];
                 s.append_color(&tono.rgba(1.0), r);
+                // Con la portada en camino (llega en unas décimas) queda el bloque de color solo:
+                // componer las iniciales y el tipo era la mitad del cuadro al filtrar.
+                if self.cancelar.borrow().is_some() {
+                    s.pop();
+                    return;
+                }
                 let texto = crate::style::TEXT_FG.rgba(1.0);
-                let ini = self.obj().create_pango_layout(Some(&d.iniciales));
-                let mut f = pango::FontDescription::new();
-                f.set_absolute_size(if chica { 11.0 } else { 18.0 } * f64::from(pango::SCALE));
-                f.set_weight(pango::Weight::Bold);
-                ini.set_font_description(Some(&f));
+                let ini = self.capa(INICIALES, || {
+                    let ini = self.obj().create_pango_layout(Some(&d.iniciales));
+                    let mut f = pango::FontDescription::new();
+                    f.set_absolute_size(if chica { 11.0 } else { 18.0 } * f64::from(pango::SCALE));
+                    f.set_weight(pango::Weight::Bold);
+                    ini.set_font_description(Some(&f));
+                    ini
+                });
                 let (_, lr) = ini.pixel_extents();
                 s.save();
                 s.translate(&graphene::Point::new(
@@ -185,8 +224,11 @@ mod imp {
                 s.append_layout(&ini, &texto);
                 s.restore();
                 if !chica {
-                    let tipo = self.texto(&d.tipo, r.width() as i32 - 12, true);
-                    tipo.set_alignment(pango::Alignment::Center);
+                    let tipo = self.capa(TIPO, || {
+                        let tipo = self.texto(&d.tipo, r.width() as i32 - 12, true);
+                        tipo.set_alignment(pango::Alignment::Center);
+                        tipo
+                    });
                     s.save();
                     s.translate(&graphene::Point::new(
                         r.x() + 6.0,
@@ -238,7 +280,9 @@ mod imp {
                 graphene::Rect::new(0.0, 0.0, w, h)
             };
             self.imagen(s, &r, 6.0, false);
-            let titulo = self.texto(&self.datos.borrow().titulo, ANCHO, false);
+            let titulo = self.capa(TITULO, || {
+                self.texto(&self.datos.borrow().titulo, ANCHO, false)
+            });
             s.save();
             s.translate(&graphene::Point::new(0.0, h + 4.0));
             s.append_layout(&titulo, &self.obj().color());
@@ -257,9 +301,14 @@ mod imp {
             self.imagen(s, &r, 3.0, true);
             let x = MINI_ANCHO + 12.0;
             let ancho_texto = (w - x as i32 - 110).max(40);
+            if self.ancho_capas.replace(ancho_texto) != ancho_texto {
+                let mut c = self.capas.borrow_mut();
+                c[TITULO] = None;
+                c[DETALLE] = None;
+            }
             let d = self.datos.borrow();
-            let titulo = self.texto(&d.titulo, ancho_texto, false);
-            let detalle = self.texto(&d.detalle, ancho_texto, true);
+            let titulo = self.capa(TITULO, || self.texto(&d.titulo, ancho_texto, false));
+            let detalle = self.capa(DETALLE, || self.texto(&d.detalle, ancho_texto, true));
             drop(d);
             s.save();
             s.translate(&graphene::Point::new(x, 8.0));
@@ -311,6 +360,7 @@ impl Celda {
         self.soltar();
         let imp = self.imp();
         *imp.datos.borrow_mut() = datos;
+        *imp.capas.borrow_mut() = Default::default();
         imp.cargada.set(true);
         self.queue_draw();
     }
@@ -320,6 +370,7 @@ impl Celda {
         let imp = self.imp();
         if !imp.cargada.get() {
             imp.cargada.set(true);
+            *imp.capas.borrow_mut() = Default::default();
             let p = imp.proveedor.borrow().clone();
             *imp.datos.borrow_mut() = p.and_then(|p| p(imp.obra.get())).unwrap_or_default();
         }
@@ -362,8 +413,9 @@ impl Celda {
             drop(c.imp().cancelar.take());
             if let Some(t) = t {
                 *c.imp().textura.borrow_mut() = Some(t);
-                c.queue_draw();
             }
+            // Con portada o sin ella (no se pudo leer: van las iniciales).
+            c.queue_draw();
         });
         *imp.cancelar.borrow_mut() = cancelador;
     }

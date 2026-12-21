@@ -51,6 +51,37 @@ thread_local! {
 /// Quien espera sin poder cancelar cuenta por muchos.
 const FIRME: usize = 1 << 30;
 
+/// Cuántas imágenes se decodifican a la vez. En una máquina de 4 núcleos, más hilos le quitan
+/// tiempo al hilo de la interfaz y al dibujo del cuadro, y no traen las imágenes antes.
+const DECODIFICANDO: usize = 2;
+
+/// Los turnos para decodificar (ver [`DECODIFICANDO`]).
+static TURNOS: (std::sync::Mutex<usize>, std::sync::Condvar) =
+    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+/// Espera un turno para decodificar y lo devuelve al soltarse.
+struct Turno;
+
+impl Turno {
+    fn tomar() -> Self {
+        let (m, c) = &TURNOS;
+        let mut n = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        while *n >= DECODIFICANDO {
+            n = c.wait(n).unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        *n += 1;
+        Turno
+    }
+}
+
+impl Drop for Turno {
+    fn drop(&mut self) {
+        let (m, c) = &TURNOS;
+        *m.lock().unwrap_or_else(std::sync::PoisonError::into_inner) -= 1;
+        c.notify_one();
+    }
+}
+
 /// Devuelto por [`pedir_cancelable`]: [`Cancelador::cancelar`] avisa que ya no hace falta la
 /// imagen; si nadie más la espera y todavía no empezó a decodificarse, no se decodifica.
 pub struct Cancelador(Arc<AtomicUsize>);
@@ -281,13 +312,21 @@ pub fn en_cache_con(path: &Path, ancho: i32, alto: i32, ajuste: Ajuste) -> Optio
         let n = c
             .orden
             .iter()
-            .position(|(k, _, _)| k.0 == path && k.1 == ancho && k.2 == alto && k.3 == ajuste)?;
+            .position(|(k, _, _)| {
+                k.1 == ancho && k.2 == alto && k.3 == ajuste && misma_ruta(&k.0, path)
+            })?;
         // Al frente: la más reciente.
         let e = c.orden.remove(n)?;
         let t = e.1.clone();
         c.orden.push_back(e);
         Some(t)
     })
+}
+
+/// Compara las rutas byte a byte: `Path::eq` las recorre componente a componente y, con cientos
+/// de imágenes en la caché, cada búsqueda costaba cientos de microsegundos al dibujar una grilla.
+fn misma_ruta(a: &Path, b: &Path) -> bool {
+    a.as_os_str() == b.as_os_str()
 }
 
 fn acotar(ancho: i32, alto: i32) -> (i32, i32) {
@@ -364,7 +403,9 @@ fn pedir_interno(
     let (ya, cuenta) = EN_CURSO.with_borrow_mut(|e| {
         if let Some((_, esperan, cuenta)) = e
             .iter_mut()
-            .find(|(k, _, _)| k.0 == clave.0 && k.1 == clave.1 && k.2 == clave.2 && k.3 == clave.3)
+            .find(|(k, _, _)| {
+                k.1 == clave.1 && k.2 == clave.2 && k.3 == clave.3 && misma_ruta(&k.0, &clave.0)
+            })
         {
             esperan.push(listo);
             cuenta.fetch_add(interes, Ordering::Relaxed);
@@ -383,6 +424,11 @@ fn pedir_interno(
         let ruta = clave.0.clone();
         let r = gio::spawn_blocking(move || {
             // Nadie la espera ya (la celda salió de la pantalla): no se decodifica.
+            if en_hilo.load(Ordering::Relaxed) == 0 {
+                return None;
+            }
+            let _turno = Turno::tomar();
+            // Mientras esperaba el turno pudo dejar de hacer falta.
             if en_hilo.load(Ordering::Relaxed) == 0 {
                 return None;
             }

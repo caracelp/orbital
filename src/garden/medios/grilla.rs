@@ -1,6 +1,11 @@
 //! La grilla de pósters (`gtk::GridView`) y la lista compacta (`gtk::ListView`) de la colección
 //! (082, research R6). El modelo son objetos [`Fila`] livianos (un índice a la colección); filtrar
-//! y ordenar se hace en Rust y se vuelca con un solo `splice`.
+//! y ordenar se hace en Rust.
+//!
+//! Las filas del modelo son lugares (una por posición), no obras: un resultado nuevo cambia la
+//! obra de cada lugar y avisa solo a las celdas armadas, sin `items-changed` salvo por lo que
+//! sobra o falta al final. Así GTK no destruye ni vuelve a crear las celdas (la grilla mantiene
+//! hasta 30 filas armadas) al filtrar u ordenar.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -9,6 +14,9 @@ use gtk::{gio, glib, prelude::*, subclass::prelude::*};
 
 use super::celda::{self, Celda};
 
+/// Cómo muestra una celda armada la obra `i`.
+type Mostrar = Rc<dyn Fn(u32)>;
+
 mod imp {
     use super::*;
 
@@ -16,6 +24,8 @@ mod imp {
     pub struct Fila {
         pub a: Cell<u32>,
         pub b: Cell<u32>,
+        /// La celda armada con esta fila: cómo mostrarle otra obra.
+        pub vinculo: std::cell::RefCell<Option<Mostrar>>,
     }
 
     #[glib::object_subclass]
@@ -46,6 +56,20 @@ impl Fila {
 
     pub fn b(&self) -> u32 {
         self.imp().b.get()
+    }
+
+    /// La fila pasa a ser la obra `a`: la celda armada (si hay) la muestra.
+    fn poner(&self, a: u32) {
+        self.imp().a.set(a);
+        self.mostrar();
+    }
+
+    /// Vuelve a mostrar su obra en la celda armada (los datos cambiaron).
+    fn mostrar(&self) {
+        let v = self.imp().vinculo.borrow().clone();
+        if let Some(v) = v {
+            v(self.a());
+        }
     }
 }
 
@@ -78,24 +102,32 @@ pub fn fabrica(
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
             return;
         };
-        let t0 = std::time::Instant::now();
-        let _medida = Medida(t0);
-        let (Some(fila), Some(c)) = (
-            item.item().and_downcast::<Fila>(),
-            item.child().and_downcast::<Celda>(),
-        ) else {
+        let Some(fila) = item.item().and_downcast::<Fila>() else {
             return;
         };
-        c.mostrar_obra(fila.a());
-        if let Some(n) = nombre(fila.a()) {
-            item.set_accessible_label(&n);
-        }
+        let debil = item.downgrade();
+        let nombre = nombre.clone();
+        let mostrar: Mostrar = Rc::new(move |a| {
+            let _medida = Medida(std::time::Instant::now());
+            let Some(item) = debil.upgrade() else { return };
+            if let Some(c) = item.child().and_downcast::<Celda>() {
+                c.mostrar_obra(a);
+            }
+            if let Some(n) = nombre(a) {
+                item.set_accessible_label(&n);
+            }
+        });
+        mostrar(fila.a());
+        *fila.imp().vinculo.borrow_mut() = Some(mostrar);
     });
     f.connect_unbind(|_, item| {
-        if let Some(c) = item
-            .downcast_ref::<gtk::ListItem>()
-            .and_then(|i| i.child().and_downcast::<Celda>())
-        {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        if let Some(fila) = item.item().and_downcast::<Fila>() {
+            fila.imp().vinculo.take();
+        }
+        if let Some(c) = item.child().and_downcast::<Celda>() {
             c.soltar();
         }
     });
@@ -122,7 +154,7 @@ mod imp_modelo {
     #[derive(Default)]
     pub struct Modelo {
         pub indices: RefCell<Vec<u32>>,
-        /// Una fila por obra, creada la primera vez que la vista la pide y reusada después.
+        /// Una fila por posición, creada la primera vez que la vista la pide y reusada después.
         pub filas: RefCell<Vec<Option<Fila>>>,
     }
 
@@ -147,7 +179,7 @@ mod imp_modelo {
         fn item(&self, pos: u32) -> Option<glib::Object> {
             let n = *self.indices.borrow().get(pos as usize)?;
             let mut filas = self.filas.borrow_mut();
-            let k = n as usize;
+            let k = pos as usize;
             if filas.len() <= k {
                 filas.resize(k + 1, None);
             }
@@ -175,36 +207,48 @@ impl Default for Modelo {
 }
 
 impl Modelo {
-    /// Los índices cambiaron de significado (otra colección): las filas guardadas no sirven.
-    pub fn olvidar_todo(&self) {
-        self.imp().filas.borrow_mut().clear();
-    }
-
-    /// La obra `n` cambió: la próxima vez se crea otra fila, así la vista la vuelve a dibujar.
-    pub fn olvidar(&self, n: u32) {
-        if let Some(f) = self.imp().filas.borrow_mut().get_mut(n as usize) {
-            *f = None;
+    /// Vuelve a mostrar las celdas armadas cuya obra cumple `cambio` (sus datos cambiaron).
+    pub fn refrescar(&self, cambio: impl Fn(u32) -> bool) {
+        let filas: Vec<Fila> = self.imp().filas.borrow().iter().flatten().cloned().collect();
+        for f in filas {
+            if f.imp().vinculo.borrow().is_some() && cambio(f.a()) {
+                f.mostrar();
+            }
         }
-    }
-
-    /// Avisa que la fila de la posición `pos` cambió.
-    pub fn cambio_en(&self, pos: u32) {
-        self.items_changed(pos, 1, 1);
     }
 
     pub fn n(&self) -> u32 {
         self.imp().indices.borrow().len() as u32
     }
 
-    /// Reemplaza el resultado.
+    /// Reemplaza el resultado: cada lugar toma su obra nueva (solo las celdas armadas se
+    /// enteran) y `items-changed` avisa solo lo que se agrega o se quita al final.
     pub fn volcar(&self, indices: &[u32]) {
         let imp = self.imp();
-        let antes = imp.indices.borrow().len() as u32;
+        let antes = imp.indices.borrow().len();
         {
             let mut v = imp.indices.borrow_mut();
             v.clear();
             v.extend_from_slice(indices);
         }
-        self.items_changed(0, antes, indices.len() as u32);
+        let cambiadas: Vec<(Fila, u32)> = {
+            let mut filas = imp.filas.borrow_mut();
+            filas.truncate(indices.len());
+            filas
+                .iter()
+                .zip(indices)
+                .filter_map(|(f, n)| Some((f.clone()?, *n)))
+                .filter(|(f, n)| f.a() != *n)
+                .collect()
+        };
+        for (f, n) in cambiadas {
+            f.poner(n);
+        }
+        let ahora = indices.len();
+        if ahora < antes {
+            self.items_changed(ahora as u32, (antes - ahora) as u32, 0);
+        } else if ahora > antes {
+            self.items_changed(antes as u32, 0, (ahora - antes) as u32);
+        }
     }
 }

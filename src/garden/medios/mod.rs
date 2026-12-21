@@ -90,15 +90,17 @@ pub fn midiendo() -> bool {
     std::env::var_os("ORBITAL_MEDIR_GARDEN").is_some()
 }
 
-/// Medición: llama a `hecho` cuando termina de pintarse el próximo cuadro de `w`.
-fn al_pintar(w: &impl IsA<gtk::Widget>, hecho: impl FnOnce() + 'static) {
+/// Medición: llama a `hecho` cuando termina de pintarse el próximo cuadro de `w`, con lo que
+/// tardó ese cuadro desde que empezó (sin la espera hasta él).
+fn al_pintar(w: &impl IsA<gtk::Widget>, hecho: impl FnOnce(f64) + 'static) {
     let hecho = Rc::new(RefCell::new(Some(hecho)));
     w.add_tick_callback(move |_, reloj| {
         let id: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
         let (id2, reloj2, hecho) = (id.clone(), reloj.clone(), hecho.clone());
+        let inicio = Instant::now();
         id.set(Some(reloj.connect_after_paint(move |_| {
             if let Some(f) = hecho.borrow_mut().take() {
-                f();
+                f(inicio.elapsed().as_secs_f64() * 1000.0);
             }
             if let Some(i) = id2.take() {
                 reloj2.disconnect(i);
@@ -409,12 +411,25 @@ impl Medios {
         glib::spawn_future_local(async move {
             let t0 = Instant::now();
             let col = gio::spawn_blocking(move || {
+                let t = Instant::now();
                 let idx = indice.read().ok()?;
-                Some(Coleccion::desde_indice_con(&idx, &vault, &recientes))
+                let espera = t.elapsed();
+                let col = Coleccion::desde_indice_con(&idx, &vault, &recientes);
+                Some((col, espera, t.elapsed() - espera))
             })
             .await
             .ok()
             .flatten();
+            let col = col.map(|(col, espera, armado)| {
+                if medir.is_some() {
+                    println!(
+                        "ORBITAL_MEDIR_GARDEN: colección: {:.1} ms esperando el índice, {:.1} ms armándola",
+                        espera.as_secs_f64() * 1000.0,
+                        armado.as_secs_f64() * 1000.0
+                    );
+                }
+                col
+            });
             let i = &this.0;
             i.armando.set(false);
             if let Some(col) = col {
@@ -445,41 +460,29 @@ impl Medios {
                 .zip(i.coleccion.borrow().obras.iter())
                 .all(|(a, b)| a.ruta == b.ruta);
         self.opciones_de_filtros();
-        if mismas_obras {
-            let col = i.coleccion.borrow();
-            for (n, (a, b)) in vieja.obras.iter().zip(col.obras.iter()).enumerate() {
-                if a != b {
-                    i.store.olvidar(n as u32);
-                }
-            }
-        } else {
-            i.store.olvidar_todo();
-        }
-        if mismas_obras && !primera {
-            // Mismas obras en el mismo orden base: se vuelve a consultar (un filtro puede
-            // dejar afuera la obra cambiada) y, si el resultado es el mismo, solo se dibujan de
-            // nuevo las celdas que cambiaron, sin perder el lugar.
-            let mut nuevos = Vec::new();
-            i.coleccion
-                .borrow()
-                .consultar(&i.consulta.borrow(), &mut nuevos);
-            if nuevos == *i.indices.borrow() {
-                let col = i.coleccion.borrow();
-                for (pos, n) in nuevos.iter().enumerate() {
-                    if vieja.obras.get(*n as usize) != col.obras.get(*n as usize) {
-                        i.store.cambio_en(pos as u32);
-                    }
-                }
-            } else {
-                self.aplicar_consulta(false);
-            }
-        } else {
+        // Mismas obras en el mismo orden base: si el resultado es el mismo, no se vuelca (no se
+        // pierde el lugar); en cualquier caso se vuelven a mostrar las celdas de las obras que
+        // cambiaron.
+        let mut nuevos = Vec::new();
+        i.coleccion
+            .borrow()
+            .consultar(&i.consulta.borrow(), &mut nuevos);
+        if primera || !mismas_obras || nuevos != *i.indices.borrow() {
             self.aplicar_consulta(false);
+        }
+        if !primera {
+            let col = i.coleccion.borrow().clone();
+            if mismas_obras {
+                i.store
+                    .refrescar(|n| vieja.obras.get(n as usize) != col.obras.get(n as usize));
+            } else {
+                i.store.refrescar(|_| true);
+            }
         }
         if primera && let Some(t) = medir {
             marca(Some(t), "grilla con bloques de color (consulta y volcado)");
             let this = self.clone();
-            al_pintar(&i.grilla, move || {
+            al_pintar(&i.grilla, move |_| {
                 marca(Some(t), "primer cuadro de la grilla");
                 this.esperar_portadas(t);
             });
@@ -522,6 +525,15 @@ impl Medios {
             .consultar(&i.consulta.borrow(), &mut indices);
         let calculo = t0.elapsed();
         i.store.volcar(&indices);
+        // Una consulta nueva muestra el resultado desde el principio (los lugares del modelo no
+        // cambian, así que la vista no vuelve sola al comienzo).
+        if guardar && !indices.is_empty() {
+            if i.barra.forma_lista.is_active() {
+                i.lista.scroll_to(0, gtk::ListScrollFlags::NONE, None);
+            } else {
+                i.grilla.scroll_to(0, gtk::ListScrollFlags::NONE, None);
+            }
+        }
         let total = i.coleccion.borrow().obras.len();
         let n = indices.len();
         *i.indices.borrow_mut() = indices;
@@ -533,11 +545,16 @@ impl Medios {
                 t0.elapsed().as_secs_f64() * 1000.0,
                 armado.as_secs_f64() * 1000.0
             );
-            al_pintar(&i.forma, move || {
+            celda::DIBUJADAS.with(|d| d.set((0, 0)));
+            al_pintar(&i.forma, move |cuadro| {
                 let n = celda::PEDIDAS.with(|p| p.replace(0));
+                let (k, us) = celda::DIBUJADAS.with(|d| d.replace((0, 0)));
                 marca(
                     Some(t0),
-                    &format!("consulta hasta el cuadro pintado ({n} portadas pedidas)"),
+                    &format!(
+                        "consulta hasta el cuadro pintado ({n} portadas pedidas; el cuadro, {cuadro:.1} ms; {k} celdas dibujadas en {:.1} ms)",
+                        us as f64 / 1000.0
+                    ),
                 );
             });
         }
@@ -953,7 +970,8 @@ impl Medios {
             ("buscar «la»", |q| q.texto = "la".into()),
             ("sin filtros", |q| *q = Consulta::default()),
         ];
-        for (que, f) in pasos {
+        // Dos vueltas: la primera vez de cada cosa (estilos, texturas) y las siguientes.
+        for (que, f) in pasos.into_iter().chain(pasos) {
             println!("ORBITAL_MEDIR_GARDEN: {que}");
             f(&mut self.0.consulta.borrow_mut());
             self.poner_barra();
