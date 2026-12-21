@@ -20,7 +20,7 @@ pub mod parser;
 #[cfg(test)]
 mod tests;
 
-pub use almacen::AlmacenSrs;
+pub use almacen::{AlmacenSrs, ClavesRapidas, MigracionAlmacen};
 pub use estadisticas::{DistribucionMadurez, EstadisticasEstudio, calcular_estadisticas};
 pub use fsrs::{
     AlgoritmoSrs, Calificacion, ConfigSrs, EstadoTarjeta, ProgramacionTarjeta, RegistroRepaso,
@@ -38,6 +38,7 @@ pub use mazos::{
 };
 pub use oclusion::{CajaOclusion, DatosOclusion, serializar_bloque_oclusion};
 pub use parser::{
-    ResultadoEscritura, SegmentoDiff, Tarjeta, TipoTarjeta, comparar_respuesta_escrita,
-    extraer_tarjetas_nota, recomendar_calificacion_feynman,
+    ResultadoEscritura, SEPARADOR_CLAVE, SegmentoDiff, Tarjeta, TipoTarjeta, clave_renombrada,
+    clave_tarjeta, comparar_respuesta_escrita, extraer_tarjetas_nota,
+    recomendar_calificacion_feynman,
 };

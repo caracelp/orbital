@@ -3270,3 +3270,79 @@ dibujo: true
         });
     }
 }
+
+mod flashcards_renombre_tests {
+    //! El avance de repaso es por nota (`ruta//id`) y sigue a la nota al renombrarla o moverla,
+    //! con la vista de Estudio sin crear (se reescribe el archivo) y creada (vive en la vista).
+    use super::super::*;
+    use super::listas_tests::{app, esperar};
+
+    const NOTA: &str = "# Capítulo\n\n:::flashcard id=fc-001\n¿P?\n---\nR\n:::\n";
+
+    fn en_disco(root: &Path) -> String {
+        std::fs::read_to_string(root.join(".orbital/flashcards.yaml")).unwrap_or_default()
+    }
+
+    #[test]
+    #[ignore = "requiere GTK/DBus; tools/pruebas-gtk.sh"]
+    fn el_avance_sigue_a_la_nota_renombrada() {
+        let app = app("FlashRenombre");
+        glib::MainContext::default().block_on(async {
+            let root = std::env::temp_dir().join(format!(
+                "orbital-flash-renombre-{}",
+                glib::uuid_string_random()
+            ));
+            std::fs::create_dir_all(root.join("wiki")).unwrap();
+            std::fs::create_dir_all(root.join(".orbital")).unwrap();
+            std::fs::write(root.join("wiki/cap1.md"), NOTA).unwrap();
+            std::fs::write(root.join("wiki/cap2.md"), NOTA).unwrap();
+            // Solo la `fc-001` del capítulo 1 tiene avance.
+            let mut alm = orbital_flashcards::AlmacenSrs::default();
+            let prog = orbital_flashcards::ProgramacionTarjeta {
+                estado: orbital_flashcards::EstadoTarjeta::Repaso,
+                vence_dia: 99_999,
+                ..Default::default()
+            };
+            alm.tarjetas.insert("wiki/cap1.md//fc-001".into(), prog);
+            alm.guardar(&orbital_flashcards::AlmacenSrs::ruta_boveda(&root))
+                .unwrap();
+
+            let w = Window::new(&app);
+            w.set_persist(false);
+            w.0.window.present();
+            w.open_path(root.clone()).await;
+            let ruta = |s: &str| RelPath::new(s).unwrap();
+
+            // Sin la vista de Estudio: se reescribe el archivo.
+            w.do_rename(ruta("wiki/cap1.md"), ruta("wiki/teoria.md"), false)
+                .await;
+            esperar("el archivo sigue a la nota", || {
+                en_disco(&root).contains("wiki/teoria.md//fc-001|repaso")
+            })
+            .await;
+            assert!(!en_disco(&root).contains("wiki/cap1.md//"));
+
+            // Con la vista: sus tarjetas y su almacén siguen a la nota, y guarda.
+            w.ver_flashcards();
+            esperar("se cargan las tarjetas", || {
+                w.0.flashcards_panel
+                    .get()
+                    .is_some_and(|v| v.tarjetas_actuales().len() == 2)
+            })
+            .await;
+            w.do_rename(ruta("wiki/teoria.md"), ruta("wiki/final.md"), false)
+                .await;
+            esperar("la vista guarda la clave nueva", || {
+                en_disco(&root).contains("wiki/final.md//fc-001|repaso")
+            })
+            .await;
+            let tarjetas = w.0.flashcards_panel.get().unwrap().tarjetas_actuales();
+            assert!(tarjetas.iter().any(|t| t.id == "wiki/final.md//fc-001"));
+            assert!(tarjetas.iter().any(|t| t.id == "wiki/cap2.md//fc-001"));
+            // La `fc-001` del capítulo 2 sigue nueva.
+            assert!(!en_disco(&root).contains("wiki/cap2.md//"));
+            w.0.window.destroy();
+            let _ = std::fs::remove_dir_all(&root);
+        });
+    }
+}

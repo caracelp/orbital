@@ -1006,7 +1006,7 @@ impl VistaFlashcards {
         let sang: Vec<String> = tarjetas
             .iter()
             .filter(|t| almacen.programacion(&t.id).sanguijuela)
-            .map(|t| format!("`{}` ({})", t.id, t.ruta_nota))
+            .map(|t| format!("`{}` ({})", t.id_local(), t.ruta_nota))
             .collect();
         orbital_flashcards::formatear_resumen_diario(&stats, &sang)
     }
@@ -1030,6 +1030,33 @@ impl VistaFlashcards {
         *self.0.almacen.borrow_mut() = almacen;
         self.refrescar_mazos_y_examenes();
         self.refrescar_estadisticas();
+    }
+
+    /// Si los datos cargados son de la bóveda con raíz `raiz`.
+    pub fn es_de_boveda(&self, raiz: &std::path::Path) -> bool {
+        self.0.raiz_boveda.borrow().as_deref() == Some(raiz)
+    }
+
+    /// Una nota o carpeta cambió de ruta: el almacén en memoria sigue a sus tarjetas y se guarda
+    /// (si no, el próximo guardado de la vista pisaría el archivo con las claves viejas). Las
+    /// tarjetas cargadas, la cola de la sesión y el deshacer también toman la ruta nueva, para
+    /// que calificar después del renombre no escriba con la clave vieja.
+    pub fn renombrar_ruta(&self, desde: &str, hasta: &str) {
+        let i = &self.0;
+        for t in i.tarjetas.borrow_mut().iter_mut() {
+            t.renombrar_ruta(desde, hasta);
+        }
+        for t in i.cola.borrow_mut().iter_mut() {
+            t.renombrar_ruta(desde, hasta);
+        }
+        if let Some(paso) = i.ultimo_deshacer.borrow_mut().as_mut()
+            && let Some(id) = orbital_flashcards::clave_renombrada(&paso.id_tarjeta, desde, hasta)
+        {
+            paso.id_tarjeta = id;
+        }
+        if i.almacen.borrow_mut().renombrar_ruta(desde, hasta) {
+            self.persistir();
+        }
     }
 
     fn persistir(&self) {

@@ -123,15 +123,16 @@ B
     // fc-1 (#a y #b), fc-2, fc-3, cloze c1 y c2, rápida 1, rápida doble (#a y #b) = 9
     assert_eq!(tarjetas.len(), 9, "tarjetas: {tarjetas:#?}");
 
-    assert_eq!(tarjetas[0].id, "fc-1#a");
+    assert_eq!(tarjetas[0].id, "wiki/algebra.md//fc-1#a");
+    assert_eq!(tarjetas[0].id_local(), "fc-1#a");
     assert_eq!(tarjetas[0].tipo, TipoTarjeta::Invertida);
     assert_eq!(
         tarjetas[0].pista.as_deref(),
         Some("Pensá en el menor natural")
     );
     assert_eq!(tarjetas[0].mazo_explicito.as_deref(), Some("Algebra"));
-    assert_eq!(tarjetas[1].id, "fc-1#b");
-    assert_eq!(tarjetas[1].grupo_hermanas, "fc-1");
+    assert_eq!(tarjetas[1].id, "wiki/algebra.md//fc-1#b");
+    assert_eq!(tarjetas[1].grupo_hermanas, "wiki/algebra.md//fc-1");
 
     assert_eq!(tarjetas[2].tipo, TipoTarjeta::Escribir);
     assert_eq!(tarjetas[3].tipo, TipoTarjeta::Feynman);
@@ -189,8 +190,8 @@ fn topo_srs_planificador_examen_y_estadisticas() {
 
     // Topo-SRS pone la tarjeta de `base.md` antes que `avanzado.md`.
     let cola = construir_cola_estudio(&todas, &almacen, "todas", hoy, &cfg, &prereqs, false);
-    assert_eq!(cola[0].id, "b1");
-    assert_eq!(cola[1].id, "a1");
+    assert_eq!(cola[0].id_local(), "b1");
+    assert_eq!(cola[1].id_local(), "a1");
 
     // Refuerzo reactivo cuando falla `avanzado.md`.
     let refuerzo = tarjetas_prerrequisito_refuerzo(
@@ -203,7 +204,7 @@ fn topo_srs_planificador_examen_y_estadisticas() {
         2,
     );
     assert_eq!(refuerzo.len(), 1);
-    assert_eq!(refuerzo[0].id, "b1");
+    assert_eq!(refuerzo[0].id, "wiki/base.md//b1");
 
     // Planificador de examen: limitar intervalo antes del día del examen.
     let examen = ObjetivoExamen {
@@ -223,7 +224,7 @@ fn topo_srs_planificador_examen_y_estadisticas() {
         Some(examen.fecha_examen_dia),
     );
     assert!(p_lim.vence_dia <= examen.fecha_examen_dia);
-    almacen.tarjetas.insert("b1".into(), p_lim);
+    almacen.tarjetas.insert("wiki/base.md//b1".into(), p_lim);
     almacen.historial.push(reg);
     almacen.examenes.push(examen.clone());
 
@@ -289,9 +290,9 @@ fn oclusion_de_imagen_parseo_y_serializacion() {
     let tarjetas = extraer_tarjetas_nota("wiki/anatomia.md", &md);
     assert_eq!(tarjetas.len(), 2);
     assert_eq!(tarjetas[0].tipo, TipoTarjeta::Oclusion);
-    assert_eq!(tarjetas[0].id, "oc-01#o1");
-    assert_eq!(tarjetas[1].id, "oc-01#o2");
-    assert_eq!(tarjetas[0].grupo_hermanas, "oc-01");
+    assert_eq!(tarjetas[0].id, "wiki/anatomia.md//oc-01#o1");
+    assert_eq!(tarjetas[1].id, "wiki/anatomia.md//oc-01#o2");
+    assert_eq!(tarjetas[0].grupo_hermanas, "wiki/anatomia.md//oc-01");
     let oc = tarjetas[0].oclusion.as_ref().unwrap();
     assert_eq!(oc.imagen, "adjuntos/corazon.png");
     assert_eq!(oc.caja_activa, 0);
@@ -453,4 +454,289 @@ fn intercambio_tsv_csv_y_apkg_sqlite_puro() {
     let diario = formatear_resumen_diario(&stats, &["fc-dificil".into()]);
     assert!(diario.contains("[!summary] Repaso de Flashcards"));
     assert!(diario.contains("fc-dificil"));
+}
+
+// ── Claves por nota (arreglo: las `fc-001` de distintas notas compartían avance) ──
+
+/// Carpeta temporal propia de cada prueba (nunca la bóveda de la usuaria).
+fn carpeta_temporal(nombre: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "orbital-flashcards-{nombre}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join(".orbital")).unwrap();
+    dir
+}
+
+#[test]
+fn mismo_id_en_dos_notas_tiene_avance_independiente() {
+    let md = ":::flashcard id=fc-001 tipo=doble\nA\n---\nB\n:::\n\n{{c1::x}} y {{c2::y}}\n\nUna pregunta larga :: respuesta";
+    let mut todas = extraer_tarjetas_nota("cap1/notas.md", md);
+    todas.extend(extraer_tarjetas_nota("cap2/notas.md", md));
+    // Ninguna clave se repite, ni de tarjeta ni de grupo de hermanas entre notas.
+    let ids: HashSet<&str> = todas.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids.len(), todas.len(), "claves repetidas: {todas:#?}");
+    let grupos_1: HashSet<&str> = todas
+        .iter()
+        .filter(|t| t.ruta_nota == "cap1/notas.md")
+        .map(|t| t.grupo_hermanas.as_str())
+        .collect();
+    assert!(
+        todas
+            .iter()
+            .filter(|t| t.ruta_nota == "cap2/notas.md")
+            .all(|t| !grupos_1.contains(t.grupo_hermanas.as_str()))
+    );
+    // La misma nota leída dos veces da las mismas claves.
+    let otra_vez = extraer_tarjetas_nota("cap1/notas.md", md);
+    assert!(otra_vez.iter().all(|t| ids.contains(t.id.as_str())));
+
+    // Calificar la `fc-001` del capítulo 1 no toca la del capítulo 2.
+    let cfg = ConfigSrs::default();
+    let hoy = 20_500;
+    let t1 = todas
+        .iter()
+        .find(|t| t.ruta_nota == "cap1/notas.md" && t.id_local() == "fc-001#a")
+        .unwrap();
+    let t2 = todas
+        .iter()
+        .find(|t| t.ruta_nota == "cap2/notas.md" && t.id_local() == "fc-001#a")
+        .unwrap();
+    let mut almacen = AlmacenSrs::default();
+    let (sig, reg) = calificar(
+        &almacen.programacion(&t1.id),
+        Calificacion::Facil,
+        hoy,
+        &cfg,
+        0,
+        &t1.id,
+        None,
+    );
+    almacen.tarjetas.insert(t1.id.clone(), sig);
+    almacen.historial.push(reg);
+    let recargado = AlmacenSrs::desde_texto(&almacen.a_texto());
+    assert_ne!(recargado.programacion(&t1.id).estado, EstadoTarjeta::Nueva);
+    assert_eq!(recargado.programacion(&t2.id).estado, EstadoTarjeta::Nueva);
+}
+
+#[test]
+fn clave_con_numeral_y_barra_en_el_id() {
+    // `#` en el nombre del archivo y `/` en el id no confunden la clave.
+    let t = extraer_tarjetas_nota("a#b.md", ":::flashcard id=x/y\nP\n---\nR\n:::");
+    assert_eq!(t[0].id, "a#b.md//x/y");
+    assert_eq!(t[0].id_local(), "x/y");
+}
+
+#[test]
+fn renombrar_nota_y_carpeta_conserva_el_avance() {
+    let md = ":::flashcard id=fc-001\nP\n---\nR\n:::\n\nAlgo {{c1::oculto}} acá";
+    let antes = extraer_tarjetas_nota("wiki/cap1.md", md);
+    let vecina = extraer_tarjetas_nota("wiki/cap1.mdx", md);
+    let mut almacen = AlmacenSrs::default();
+    let cfg = ConfigSrs::default();
+    for t in antes.iter().chain(&vecina) {
+        let (sig, reg) = calificar(
+            &ProgramacionTarjeta::default(),
+            Calificacion::Bien,
+            20_500,
+            &cfg,
+            0,
+            &t.id,
+            None,
+        );
+        almacen.tarjetas.insert(t.id.clone(), sig);
+        almacen.historial.push(reg);
+    }
+
+    // Nota: `wiki/cap1.md` → `wiki/teoria/cap1.md`; `cap1.mdx` no es suya.
+    assert!(almacen.renombrar_ruta("wiki/cap1.md", "wiki/teoria/cap1.md"));
+    let despues = extraer_tarjetas_nota("wiki/teoria/cap1.md", md);
+    for (a, d) in antes.iter().zip(&despues) {
+        assert!(!almacen.tarjetas.contains_key(&a.id));
+        assert_ne!(almacen.programacion(&d.id).estado, EstadoTarjeta::Nueva);
+    }
+    for v in &vecina {
+        assert!(almacen.tarjetas.contains_key(&v.id), "{} se movió", v.id);
+    }
+    assert_eq!(
+        almacen
+            .historial
+            .iter()
+            .filter(|h| h.id_tarjeta.starts_with("wiki/teoria/cap1.md//"))
+            .count(),
+        antes.len()
+    );
+
+    // Carpeta: `wiki/teoria` → `apuntes`.
+    assert!(almacen.renombrar_ruta("wiki/teoria", "apuntes"));
+    let movida = extraer_tarjetas_nota("apuntes/cap1.md", md);
+    for d in &movida {
+        assert_ne!(almacen.programacion(&d.id).estado, EstadoTarjeta::Nueva);
+    }
+    // Sin nada adentro, no cambia nada.
+    assert!(!almacen.renombrar_ruta("otra", "cosa"));
+
+    // La tarjeta cargada en memoria también sigue a la ruta.
+    let mut t = antes[0].clone();
+    assert!(t.renombrar_ruta("wiki", "w2"));
+    assert_eq!(t.ruta_nota, "w2/cap1.md");
+    assert_eq!(t.carpeta, "w2");
+    assert_eq!(t.id, "w2/cap1.md//fc-001");
+    assert_eq!(t.grupo_hermanas, "w2/cap1.md//fc-001");
+    assert!(!t.renombrar_ruta("wiki", "w3"));
+}
+
+#[test]
+fn migracion_del_formato_1_descarta_avance_y_guarda_copia() {
+    use crate::almacen::VERSION_FORMATO;
+
+    let dir = carpeta_temporal("migracion");
+    let ruta = AlmacenSrs::ruta_boveda(&dir);
+    // Un almacén del formato 1 como lo escribía la versión anterior.
+    let v1 = "# Orbital Flashcards SRS (024)\nversion: 1\nconfig:\n  algoritmo: sm2\n  retencion: 0.9000\n  intervalo_max: 365\n  nuevas_dia: 7\n  repasos_dia: 200\n  sanguijuela: 8\n  enterrar_hermanas: true\n  topo_srs: true\n  intercalar: false\nexamenes:\n  - ex-1|Parcial|todas|20600|0.920\ntarjetas:\n  - fc-001|repaso|3.0000|5.0000|2.5000|2|0|3|20503|20500|0|0|0|0|0\n  - fc-001#b|repaso|3.0000|5.0000|2.5000|2|0|3|20503|20500|0|0|0|0|0\nhistorial:\n  - fc-001|20500|3|1500|3\n  - fc-001#b|20500|4|900|3\n";
+    std::fs::write(&ruta, v1).unwrap();
+
+    let hoy = 20_807; // 2026-12-20
+    let (alm, m) = AlmacenSrs::migrar_archivo(&ruta, hoy).unwrap();
+    let m = m.expect("tenía que migrar");
+    assert_eq!(m.descartadas, 2);
+    assert_eq!(
+        m.copia,
+        dir.join(".orbital/flashcards.anterior-2026-12-20.yaml")
+    );
+    // La copia es el archivo viejo, byte por byte.
+    assert_eq!(std::fs::read_to_string(&m.copia).unwrap(), v1);
+    // El avance viejo no se copia a ninguna tarjeta; lo demás se conserva tal cual.
+    assert!(alm.tarjetas.is_empty());
+    assert_eq!(alm.config.algoritmo, AlgoritmoSrs::Sm2);
+    assert_eq!(alm.config.nuevas_por_dia, 7);
+    assert_eq!(alm.examenes.len(), 1);
+    assert_eq!(alm.historial.len(), 2);
+    assert_eq!(alm.historial[0].id_tarjeta, "fc-001");
+    let t = extraer_tarjetas_nota("cap1.md", ":::flashcard id=fc-001\nP\n---\nR\n:::");
+    assert_eq!(alm.programacion(&t[0].id).estado, EstadoTarjeta::Nueva);
+    // En disco quedó el formato 2.
+    let escrito = std::fs::read_to_string(&ruta).unwrap();
+    assert!(escrito.contains(&format!("version: {VERSION_FORMATO}\n")));
+    assert_eq!(AlmacenSrs::desde_texto(&escrito).historial.len(), 2);
+
+    // Idempotente: otra carga no migra ni hace otra copia.
+    let (otra, m2) = AlmacenSrs::migrar_archivo(&ruta, hoy + 1).unwrap();
+    assert!(m2.is_none());
+    assert_eq!(otra.historial.len(), 2);
+    let copias = std::fs::read_dir(dir.join(".orbital"))
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains("anterior")
+        })
+        .count();
+    assert_eq!(copias, 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn migracion_cortada_se_repite_sin_perder_nada() {
+    let dir = carpeta_temporal("corte");
+    let ruta = AlmacenSrs::ruta_boveda(&dir);
+    let v1 = "version: 1\ntarjetas:\n  - fc-001|repaso|3.0000|5.0000|2.5000|2|0|3|20503|20500|0|0|0|0|0\nhistorial:\n  - fc-001|20500|3|1500|3\n";
+    std::fs::write(&ruta, v1).unwrap();
+    let hoy = 20_807;
+    // Corte después de la copia y antes de reemplazar: la copia existe, el archivo sigue viejo.
+    let copia = dir.join(".orbital/flashcards.anterior-2026-12-20.yaml");
+    std::fs::write(&copia, v1).unwrap();
+    // Y otra copia distinta del mismo día (de otra migración) no se pisa.
+    let ruta_otra = dir.join(".orbital/flashcards.anterior-2026-12-20-2.yaml");
+    let (_, m) = AlmacenSrs::migrar_archivo(&ruta, hoy).unwrap();
+    assert_eq!(m.unwrap().copia, copia, "reusa la copia idéntica");
+    assert!(!ruta_otra.exists());
+
+    // Si la copia del día es distinta, va a `-2` sin tocar la primera.
+    std::fs::write(&ruta, v1.replace("1500", "1600")).unwrap();
+    let (_, m) = AlmacenSrs::migrar_archivo(&ruta, hoy).unwrap();
+    assert_eq!(m.unwrap().copia, ruta_otra);
+    assert_eq!(std::fs::read_to_string(&copia).unwrap(), v1);
+    assert!(
+        std::fs::read_to_string(&ruta_otra)
+            .unwrap()
+            .contains("1600")
+    );
+    // Sin archivo: almacén vacío, sin migración ni copia.
+    let vacio = carpeta_temporal("vacio");
+    let (a, m) = AlmacenSrs::migrar_archivo(&AlmacenSrs::ruta_boveda(&vacio), hoy).unwrap();
+    assert!(m.is_none() && a.tarjetas.is_empty());
+    assert!(!AlmacenSrs::ruta_boveda(&vacio).exists());
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&vacio);
+}
+
+/// Medición: buscar la programación de 5000 tarjetas con la clave larga (`ruta//id`).
+/// `cargo test --release -p orbital-flashcards medir_busqueda_programacion -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn medir_busqueda_programacion() {
+    let mut todas = Vec::new();
+    for cap in 0..250 {
+        let mut md = String::new();
+        for k in 1..=20 {
+            md.push_str(&format!(":::flashcard id=fc-{k:03}\nP{k}\n---\nR\n:::\n\n"));
+        }
+        todas.extend(extraer_tarjetas_nota(
+            &format!("UdelaR/Materia/Capítulo {cap:03} - Tema largo.md"),
+            &md,
+        ));
+    }
+    assert_eq!(todas.len(), 5000);
+    let mut almacen = AlmacenSrs::default();
+    for t in todas.iter().step_by(2) {
+        almacen
+            .tarjetas
+            .insert(t.id.clone(), ProgramacionTarjeta::default());
+    }
+    let mut mejor = std::time::Duration::MAX;
+    for _ in 0..200 {
+        let ini = Instant::now();
+        let mut vencidas = 0usize;
+        for t in &todas {
+            vencidas += usize::from(almacen.programacion(&t.id).vence_dia <= 20_500);
+        }
+        std::hint::black_box(vencidas);
+        mejor = mejor.min(ini.elapsed());
+    }
+    // Referencia: como antes del arreglo, claves cortas (`fc-00001`) en un `HashMap` estándar.
+    // Las mismas tarjetas, con el id corto adentro (la consulta sale de cada `Tarjeta`, como en la
+    // cola real).
+    let cortas: Vec<String> = todas
+        .iter()
+        .enumerate()
+        .map(|(k, t)| {
+            let mut t = t.clone();
+            t.id = format!("fc-{k:05}");
+            t
+        })
+        .map(|t| t.id)
+        .collect();
+    let mut viejo: std::collections::HashMap<String, ProgramacionTarjeta> =
+        std::collections::HashMap::new();
+    for k in cortas.iter().step_by(2) {
+        viejo.insert(k.clone(), ProgramacionTarjeta::default());
+    }
+    let mut mejor_corta = std::time::Duration::MAX;
+    for _ in 0..200 {
+        let ini = Instant::now();
+        let mut vencidas = 0usize;
+        for k in &cortas {
+            let p = viejo.get(k).cloned().unwrap_or_default();
+            vencidas += usize::from(p.vence_dia <= 20_500);
+        }
+        std::hint::black_box(vencidas);
+        mejor_corta = mejor_corta.min(ini.elapsed());
+    }
+    println!(
+        "programación de 5000 tarjetas: {mejor:?} con `ruta//id`, {mejor_corta:?} con claves cortas (mejor de 200)"
+    );
 }
