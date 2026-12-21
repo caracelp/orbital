@@ -57,5 +57,5 @@ stop
 launch
 phase reabrir
 stop
-printf '%s\n' 'OK: Garden por AT-SPI (alternar, reabrir en Garden, obra nueva y puntuación).' \
+printf '%s\n' 'OK: Garden por AT-SPI (alternar, obra nueva, volver y reabrir en Garden).' \
     'Pendiente: teclado físico y lector de pantalla (Orca).'

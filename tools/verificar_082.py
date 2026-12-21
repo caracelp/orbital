@@ -47,12 +47,24 @@ def click(name):
 def checked(name):
     node = wait(lambda: exact(name), f'No aparece {name}')
     node.clear_cache()
-    return node.get_state_set().contains(Atspi.StateType.CHECKED)
+    estados = node.get_state_set()
+    # GTK 4 expone un botón alternable presionado como PRESSED (y a veces CHECKED).
+    return estados.contains(Atspi.StateType.PRESSED) or estados.contains(Atspi.StateType.CHECKED)
+
+
+def campo_de_texto(name):
+    found = [n for n in helpers['find_all']('*', name)
+             if n.get_name() == name and visible(n) and n.get_editable_text_iface() is not None]
+    return found[0] if found else None
 
 
 def text(name, value):
-    node = wait(lambda: exact(name), f'No aparece {name}')
+    node = wait(lambda: campo_de_texto(name), f'No aparece el campo {name}')
     assert helpers['set_text'](node, value), f'{name} no permite editarse por AT-SPI'
+    # Los campos de la ficha guardan con Intro («Aplicar») o al salir; se aplica por AT-SPI.
+    aplicar = [n for n in helpers['find_all']('*', 'Aplicar') if visible(n)]
+    if aplicar:
+        helpers['do_action'](aplicar[0])
 
 
 wait(helpers['get_app'], 'No aparece la instancia de prueba')

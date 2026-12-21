@@ -687,6 +687,17 @@ impl Medios {
             let guardar = guardar.clone();
             fila.connect_apply(move |f| guardar(f));
         }
+        // En una obra nueva el borrador sigue cada cambio (no se escribe nada al disco): así
+        // «Guardar» no depende de que el campo haya perdido el foco.
+        {
+            let guardar = guardar.clone();
+            let debil = Rc::downgrade(&self.0);
+            fila.connect_changed(move |f| {
+                if debil.upgrade().is_some_and(|i| i.ficha.es_nueva()) {
+                    guardar(f);
+                }
+            });
+        }
         let foco = gtk::EventControllerFocus::new();
         let f2 = fila.downgrade();
         foco.connect_leave(move |_| {
