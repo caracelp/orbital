@@ -15,6 +15,7 @@ mod flashcards;
 mod formulas;
 mod galeria;
 mod galeria_lateral;
+mod garden;
 mod graficos;
 mod grafo;
 mod guardar_en;

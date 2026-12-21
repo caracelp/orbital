@@ -322,6 +322,7 @@ impl Window {
         i.content_title.set_subtitle("");
         i.stack.set_visible_child_name("boveda");
         i.list_view.grab_focus();
+        self.garden_al_mostrar_boveda();
         if incomplete {
             i.list_view.announce(
                 "La estructura de la bóveda está incompleta",

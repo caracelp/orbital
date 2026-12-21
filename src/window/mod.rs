@@ -45,6 +45,9 @@ mod flashcards;
 mod galeria_lateral;
 #[cfg(test)]
 mod galeria_lateral_tests;
+mod garden;
+#[cfg(test)]
+mod garden_tests;
 mod historial;
 mod iconos;
 mod izquierda;
@@ -224,6 +227,8 @@ struct Inner {
     plantillas_sesion: Cell<u64>,
     /// Casillas de tarea personalizadas y carpetas coloreadas (079).
     casillas_carpetas: RefCell<orbital_vault::casillas_carpetas::ConfigCasillasCarpetas>,
+    /// Ground y Garden (082).
+    garden: garden::EstadoGarden,
 }
 
 /// Ventana de Orbital.
@@ -279,6 +284,7 @@ impl Window {
             split,
             status,
             root_view,
+            garden: piezas_garden,
         } = esqueleto::construir_esqueleto(
             backlinks_button.clone(),
             right_split.clone(),
@@ -493,6 +499,7 @@ impl Window {
             casillas_carpetas: RefCell::new(
                 orbital_vault::casillas_carpetas::ConfigCasillasCarpetas::default(),
             ),
+            garden: garden::EstadoGarden::new(piezas_garden, state.garden.clone()),
         }));
         crate::medir_arranque::marca("Window::new: Inner");
         conexiones::conectar(&this, app);
