@@ -10,6 +10,9 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 
+/// Lo que corre cuando llega la copia de un archivo.
+type Llegada = Box<dyn FnOnce()>;
+
 /// Lo que hace la ventana con un pedido (la ruta relativa del archivo).
 type Pedir = Rc<dyn Fn(String)>;
 
@@ -18,6 +21,9 @@ thread_local! {
     static EN_LINEA: Cell<bool> = const { Cell::new(false) };
     /// Los marcadores de lugar que esperan cada archivo (para mostrar cuánto falta).
     static ESPERAN: RefCell<HashMap<String, Vec<Espera>>> = RefCell::new(HashMap::new());
+    /// Lo que espera la copia de un archivo fuera de la Lectura (la portada de la ficha de
+    /// Garden): se llama una vez, al llegar.
+    static AL_LLEGAR: RefCell<HashMap<String, Vec<Llegada>>> = RefCell::new(HashMap::new());
 }
 
 /// Un marcador de lugar que espera su copia.
@@ -58,6 +64,32 @@ pub fn progreso(rel: &str, bajado: u64, total: u64) {
 /// Llegó la copia: los marcadores de lugar de ese archivo ya no esperan (la nota se redibuja).
 pub fn terminado(rel: &str) {
     ESPERAN.with(|e| e.borrow_mut().remove(rel));
+    let esperan = AL_LLEGAR.with(|a| a.borrow_mut().remove(rel));
+    for f in esperan.into_iter().flatten() {
+        f();
+    }
+}
+
+/// Pide la copia de `ruta` si es algo «solo en Drive» sin copia y hay conexión; `listo` corre
+/// cuando llega. Devuelve si se pidió (sin conexión, o si ya está, no se pide nada).
+pub fn traer(ruta: &Path, listo: impl FnOnce() + 'static) -> bool {
+    if ruta.exists() || !EN_LINEA.with(Cell::get) {
+        return false;
+    }
+    let Some((_, rel)) = orbital_vault::ubicacion::origen(ruta) else {
+        return false;
+    };
+    let Some(p) = PEDIR.with(|p| p.borrow().clone()) else {
+        return false;
+    };
+    AL_LLEGAR.with(|a| {
+        a.borrow_mut()
+            .entry(rel.clone())
+            .or_default()
+            .push(Box::new(listo))
+    });
+    p(rel);
+    true
 }
 
 /// La ventana se anota para recibir los pedidos (la ruta relativa del archivo).

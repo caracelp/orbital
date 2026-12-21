@@ -7,6 +7,8 @@ pub(super) struct Esqueleto {
     pub(super) split: adw::OverlaySplitView,
     pub(super) status: crate::status_bar::StatusBar,
     pub(super) root_view: adw::ToolbarView,
+    /// Lo que cambia entre Ground y Garden (082).
+    pub(super) garden: super::garden::Piezas,
 }
 
 pub(super) fn construir_esqueleto(
@@ -84,7 +86,8 @@ pub(super) fn construir_esqueleto(
     let planeta = crate::iconos::Icono::new("planeta", 24);
     planeta.add_css_class("orbital-planet");
     brand.append(&planeta);
-    brand.append(&gtk::Label::new(Some("orbital")));
+    let marca = gtk::Label::new(Some("orbital"));
+    brand.append(&marca);
     brand.update_property(&[gtk::accessible::Property::Label("Orbital")]);
 
     // Minimizar, maximizar y cerrar, aunque el sistema muestre solo cerrar (GNOME por defecto).
@@ -151,19 +154,57 @@ pub(super) fn construir_esqueleto(
         }
         hijo_riel = w.next_sibling();
     }
+    // 082: la zona de arriba del riel cambia con el modo; el pie (Configuración y el
+    // alternador) queda fijo.
+    rail.remove_css_class("orbital-rail");
+    let riel_arriba = gtk::Stack::builder()
+        .hhomogeneous(false)
+        .vhomogeneous(false)
+        .transition_type(gtk::StackTransitionType::None)
+        .build();
+    riel_arriba.add_named(&rail, Some("ground"));
     let settings = crate::iconos::boton("configuracion", "Configuración general");
     settings.set_action_name(Some("win.preferences"));
-    settings.set_vexpand(true);
-    settings.set_valign(gtk::Align::End);
-    rail.append(&settings);
+    let alternador = crate::iconos::boton_alternable("garden", "Garden");
+    alternador.set_action_name(Some("win.alternar-garden"));
+    alternador.set_tooltip_text(Some("Ir a Garden (Ctrl+Alt+Espacio)"));
+    alternador.update_property(&[gtk::accessible::Property::Description(
+        "Ir a Garden (Ctrl+Alt+Espacio)",
+    )]);
+    let pie = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .vexpand(true)
+        .valign(gtk::Align::End)
+        .build();
+    pie.append(&settings);
+    pie.append(&alternador);
+    let rail_todo = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .css_classes(["orbital-rail"])
+        .build();
+    rail_todo.update_property(&[gtk::accessible::Property::Label("Navegación principal")]);
+    rail.update_property(&[gtk::accessible::Property::Label("Ground")]);
+    rail.set_accessible_role(gtk::AccessibleRole::Group);
+    rail.set_spacing(8);
+    rail_todo.append(&riel_arriba);
+    rail_todo.append(&pie);
 
     // Barra inferior plegable: versión, totales de la bóveda y contadores de la nota.
     let status = crate::status_bar::StatusBar::new();
 
     let workspace = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    workspace.append(&rail);
+    workspace.append(&rail_todo);
     split.set_hexpand(true);
-    workspace.append(&split);
+    let modo = gtk::Stack::builder()
+        .hhomogeneous(false)
+        .vhomogeneous(false)
+        .hexpand(true)
+        .transition_type(gtk::StackTransitionType::None)
+        .build();
+    modo.add_named(&split, Some("ground"));
+    workspace.append(&modo);
     let root_view = adw::ToolbarView::builder()
         .top_bar_style(adw::ToolbarStyle::Flat)
         .bottom_bar_style(adw::ToolbarStyle::Flat)
@@ -173,9 +214,19 @@ pub(super) fn construir_esqueleto(
     overlay.add_overlay(status.tab());
     root_view.set_content(Some(&overlay));
     root_view.add_bottom_bar(status.widget());
+    let garden = super::garden::Piezas {
+        modo,
+        riel_arriba,
+        alternador,
+        marca,
+        modos: modes.clone(),
+        izquierda: left_slot.clone(),
+        retroenlaces: backlinks_button.clone(),
+    };
     Esqueleto {
         split,
         status,
         root_view,
+        garden,
     }
 }

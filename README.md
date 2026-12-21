@@ -140,6 +140,16 @@ servidor. Abre una bóveda de 5000 notas en menos de medio segundo en una comput
   vez un modelo de significado (76 MB) que encuentra también lo que se dice con otras palabras.
   Más en [docs/notas-parecidas.md](docs/notas-parecidas.md).
 
+### Garden
+
+- **Ground y Garden**: el botón de abajo del riel (`Ctrl+Alt+Espacio`) pasa de la bóveda de
+  siempre (Ground) a Garden y vuelve, sin perder la nota abierta. Orbital abre en el último modo.
+- **Medios**: un registro de películas, series, canciones, videojuegos y libros. Cada obra es una
+  nota Markdown con sus datos, su portada (copiada y reducida dentro de la bóveda), puntuación de
+  media a cinco estrellas, «me gusta», estado, fechas en que la viste o leíste y una reseña. Grilla
+  de pósters con filtros y orden, **Diario** por mes y **listas** (rankings incluidos) que son notas
+  comunes. Más en [docs/garden.md](docs/garden.md).
+
 ### Google Drive (opcional)
 
 - Espejo de la bóveda con una carpeta de **tu** Google Drive, usando **tu propio proyecto** de

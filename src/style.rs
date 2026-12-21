@@ -53,6 +53,17 @@ pub const CHIP_BORDER: Rgb = Rgb(0x6b, 0x3b, 0x56);
 pub const CARD_CTX_BG: Rgb = Rgb(0x21, 0x1c, 0x25);
 pub const CARD_CTX_BORDER: Rgb = Rgb(0x3e, 0x30, 0x40);
 
+/// Garden (082): seis tonos de la paleta para el bloque de color de las obras sin portada, todos
+/// con el texto principal encima en AA (prueba `garden_tonos_cumplen_aa`).
+pub const GARDEN_TONOS: [Rgb; 6] = [
+    Rgb(0x5a, 0x24, 0x42),
+    Rgb(0x3d, 0x22, 0x4a),
+    Rgb(0x4a, 0x1f, 0x2e),
+    Rgb(0x2e, 0x26, 0x3e),
+    Rgb(0x55, 0x2a, 0x3a),
+    Rgb(0x36, 0x1e, 0x38),
+];
+
 /// Enlaces a notas existentes.
 pub const LINK_FG: Rgb = ACCENT_TEXT;
 /// Enlaces a notas pendientes o inexistentes (rosa atenuado con contraste WCAG AA ≥ 4,5:1).
@@ -371,7 +382,21 @@ fn v13_css() -> String {
          button.orbital-section {{ min-height: 30px; padding: 0 6px; }}\n\
          button.orbital-list-item {{ color: {text}; padding: 6px 7px; font-weight: normal; }}\n\
          button.orbital-list-item:hover {{ background: {selected}; color: {pink}; }}\n\
-         button.orbital-task-pill {{ padding: 0 2px; min-height: 20px; min-width: 20px; border-radius: 5px; }}\n",
+         button.orbital-task-pill {{ padding: 0 2px; min-height: 20px; min-width: 20px; border-radius: 5px; }}\n\
+         .orbital-garden-barra {{ padding: 8px 14px; box-shadow: inset 0 -1px {line}; }}\n\
+         .orbital-garden-pastillas {{ padding: 8px 14px; }}\n\
+         .orbital-garden-pastillas togglebutton, .orbital-garden-pastillas button.toggle {{ border-radius: 999px; padding: 4px 12px; min-height: 26px; }}\n\
+         .orbital-garden-pastillas button.toggle:checked {{ background: {chip_bg}; color: {chip_fg}; box-shadow: inset 0 0 0 1px {chip_border}; }}\n\
+         .orbital-garden-contador {{ font-size: 11px; color: {muted}; }}\n\
+         gridview.orbital-garden-grilla {{ background: transparent; padding: 10px 14px; }}\n\
+         gridview.orbital-garden-grilla > child {{ padding: 8px; border-radius: 10px; }}\n\
+         gridview.orbital-garden-grilla > child:selected {{ background: {selected}; box-shadow: inset 0 0 0 2px {pink}; }}\n\
+         listview.orbital-garden-lista {{ background: transparent; }}\n\
+         .orbital-garden-ficha {{ background: {side}; box-shadow: inset 1px 0 {line}; }}\n\
+         .orbital-garden-ficha-titulo {{ font-size: 18px; font-weight: 700; }}\n\
+         .orbital-garden-mes {{ font-size: 11px; font-weight: 700; letter-spacing: 1.2px; color: {heading}; padding: 14px 6px 4px; }}\n\
+         .orbital-garden-otra-vez {{ font-size: 11px; color: {chip_fg}; }}\n\
+         .orbital-garden-aviso {{ color: {chip_fg}; font-size: 11px; }}\n",
         top = HEADERBAR_BG.hex(),
         line = LINE.hex(),
         pink = ACCENT_TEXT.hex(),
@@ -628,6 +653,19 @@ mod tests {
         ] {
             let r = contrast_ratio(fg, bg);
             assert!(r >= 4.5, "{fg:?} sobre {bg:?}: {r:.2} < 4.5");
+        }
+    }
+
+    /// 082: el texto de los bloques de color de Garden (iniciales y tipo) en AA.
+    #[test]
+    fn garden_tonos_cumplen_aa() {
+        for bg in GARDEN_TONOS {
+            let r = contrast_ratio(TEXT_FG, bg);
+            assert!(r >= 4.5, "texto sobre {bg:?}: {r:.2} < 4.5");
+        }
+        for bg in [VIEW_BG, CARD_BG] {
+            assert!(contrast_ratio(ACCENT_TEXT, bg) >= 4.5);
+            assert!(contrast_ratio(MUTED_FG, bg) >= 4.5);
         }
     }
 

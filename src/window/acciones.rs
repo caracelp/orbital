@@ -561,6 +561,7 @@ impl Window {
         app.set_accels_for_action("win.ortografia-corregir", &["<Control>period"]);
         app.set_accels_for_action("win.ortografia-siguiente", &["F8"]);
         app.set_accels_for_action("win.ortografia-anterior", &["<Shift>F8"]);
+        self.setup_garden_actions(app);
     }
 
     pub(super) fn show_shortcuts(&self) {
@@ -688,6 +689,10 @@ impl Window {
         section.add(adw::ShortcutsItem::new(
             "Atajos de teclado",
             "<Control>question",
+        ));
+        section.add(adw::ShortcutsItem::new(
+            "Pasar de Ground a Garden y volver",
+            "<Control><Alt>space",
         ));
         dialog.add(section);
         // La galería lateral (034): con el foco en la grilla o en el visor.
@@ -1206,17 +1211,24 @@ impl Window {
     /// desactivados si no hay ninguna.
     pub fn open_command_palette(&self) {
         let has_note = self.0.current_entry.borrow().is_some();
-        let commands: Vec<crate::switcher::CommandEntry> = Self::COMMANDS
+        let mut commands: Vec<crate::switcher::CommandEntry> = Self::COMMANDS
             .iter()
             .map(|(name, action, accel, needs_note)| {
+                // En Garden (082) las acciones de la nota están desactivadas.
+                let activa = self
+                    .0
+                    .window
+                    .lookup_action(action)
+                    .is_none_or(|a| a.is_enabled());
                 crate::switcher::CommandEntry::new(
                     (*name).to_owned(),
                     (*action).to_owned(),
                     accel.map(|a| a.to_owned()),
-                    !needs_note || has_note,
+                    (!needs_note || has_note) && activa,
                 )
             })
             .collect();
+        commands.extend(self.comandos_garden());
         let this = self.clone();
         crate::switcher::SwitcherDialog::present_commands(
             &self.0.window,

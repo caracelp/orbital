@@ -1,0 +1,19 @@
+[package]
+name = "orbital-garden"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Garden de Orbital: el registro de medios (obras, colección, Diario y listas), sin GTK."
+publish = false
+
+[dependencies]
+orbital-vault = { version = "0.1.0", path = "../orbital-vault" }
+# Ya está en el árbol por orbital-vault y la app (misma versión): no suma compilación.
+pulldown-cmark = { version = "0.13.6", default-features = false }
+
+[dev-dependencies]
+divan = "0.1.21"
+
+[[bench]]
+name = "garden"
+harness = false

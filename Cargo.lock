@@ -1275,6 +1275,7 @@ dependencies = [
  "orbital-falacias",
  "orbital-flashcards",
  "orbital-formulas",
+ "orbital-garden",
  "orbital-graficos",
  "orbital-ortografia",
  "orbital-poesia",
@@ -1352,6 +1353,15 @@ dependencies = [
  "ratex-render",
  "ratex-svg",
  "ratex-types",
+]
+
+[[package]]
+name = "orbital-garden"
+version = "0.1.0"
+dependencies = [
+ "divan",
+ "orbital-vault",
+ "pulldown-cmark",
 ]
 
 [[package]]

@@ -8,6 +8,8 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -29,6 +31,8 @@ pub enum Ajuste {
 type Clave = (PathBuf, i32, i32, Ajuste, u64);
 /// Quien espera una imagen.
 type Listo = Box<dyn FnOnce(Option<gdk::Texture>)>;
+/// Un pedido en vuelo: quiénes esperan y cuántos la quieren todavía.
+type EnCurso = (Clave, Vec<Listo>, Arc<AtomicUsize>);
 
 #[derive(Default)]
 struct Cache {
@@ -39,9 +43,53 @@ struct Cache {
 thread_local! {
     static CACHE: RefCell<Cache> = RefCell::default();
     static SIGUIENTE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// Pedidos en curso: no se decodifica dos veces lo mismo a la vez.
-    static EN_CURSO: RefCell<Vec<(Clave, Vec<Listo>)>> =
-        RefCell::default();
+    /// Pedidos en curso: no se decodifica dos veces lo mismo a la vez. El contador es cuántos
+    /// lo esperan todavía (ver [`Cancelador`]).
+    static EN_CURSO: RefCell<Vec<EnCurso>> = RefCell::default();
+}
+
+/// Quien espera sin poder cancelar cuenta por muchos.
+const FIRME: usize = 1 << 30;
+
+/// Cuántas imágenes se decodifican a la vez. En una máquina de 4 núcleos, más hilos le quitan
+/// tiempo al hilo de la interfaz y al dibujo del cuadro, y no traen las imágenes antes.
+const DECODIFICANDO: usize = 2;
+
+/// Los turnos para decodificar (ver [`DECODIFICANDO`]).
+static TURNOS: (std::sync::Mutex<usize>, std::sync::Condvar) =
+    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+/// Espera un turno para decodificar y lo devuelve al soltarse.
+struct Turno;
+
+impl Turno {
+    fn tomar() -> Self {
+        let (m, c) = &TURNOS;
+        let mut n = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        while *n >= DECODIFICANDO {
+            n = c.wait(n).unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        *n += 1;
+        Turno
+    }
+}
+
+impl Drop for Turno {
+    fn drop(&mut self) {
+        let (m, c) = &TURNOS;
+        *m.lock().unwrap_or_else(std::sync::PoisonError::into_inner) -= 1;
+        c.notify_one();
+    }
+}
+
+/// Devuelto por [`pedir_cancelable`]: [`Cancelador::cancelar`] avisa que ya no hace falta la
+/// imagen; si nadie más la espera y todavía no empezó a decodificarse, no se decodifica.
+pub struct Cancelador(Arc<AtomicUsize>);
+
+impl Cancelador {
+    pub fn cancelar(self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// Lo que devuelve el hilo de fondo: los píxeles y su forma (`glib::Bytes` cruza de hilo).
@@ -261,16 +309,21 @@ fn textura(p: Pixeles) -> gdk::Texture {
 pub fn en_cache_con(path: &Path, ancho: i32, alto: i32, ajuste: Ajuste) -> Option<gdk::Texture> {
     let (ancho, alto) = acotar(ancho, alto);
     CACHE.with_borrow_mut(|c| {
-        let n = c
-            .orden
-            .iter()
-            .position(|(k, _, _)| k.0 == path && k.1 == ancho && k.2 == alto && k.3 == ajuste)?;
+        let n = c.orden.iter().position(|(k, _, _)| {
+            k.1 == ancho && k.2 == alto && k.3 == ajuste && misma_ruta(&k.0, path)
+        })?;
         // Al frente: la más reciente.
         let e = c.orden.remove(n)?;
         let t = e.1.clone();
         c.orden.push_back(e);
         Some(t)
     })
+}
+
+/// Compara las rutas byte a byte: `Path::eq` las recorre componente a componente y, con cientos
+/// de imágenes en la caché, cada búsqueda costaba cientos de microsegundos al dibujar una grilla.
+fn misma_ruta(a: &Path, b: &Path) -> bool {
+    a.as_os_str() == b.as_os_str()
 }
 
 fn acotar(ancho: i32, alto: i32) -> (i32, i32) {
@@ -310,9 +363,32 @@ pub fn pedir_con(
     ajuste: Ajuste,
     listo: impl FnOnce(Option<gdk::Texture>) + 'static,
 ) {
+    pedir_interno(path, ancho, alto, ajuste, FIRME, Box::new(listo));
+}
+
+/// Como [`pedir_con`], pero el pedido se puede cancelar (las celdas de Garden que salen de la
+/// pantalla). `None` si la imagen ya estaba en la caché (y `listo` ya corrió).
+pub fn pedir_cancelable(
+    path: &Path,
+    ancho: i32,
+    alto: i32,
+    ajuste: Ajuste,
+    listo: impl FnOnce(Option<gdk::Texture>) + 'static,
+) -> Option<Cancelador> {
+    pedir_interno(path, ancho, alto, ajuste, 1, Box::new(listo)).map(Cancelador)
+}
+
+fn pedir_interno(
+    path: &Path,
+    ancho: i32,
+    alto: i32,
+    ajuste: Ajuste,
+    interes: usize,
+    listo: Listo,
+) -> Option<Arc<AtomicUsize>> {
     if let Some(t) = en_cache_con(path, ancho, alto, ajuste) {
         listo(Some(t));
-        return;
+        return None;
     }
     let (ancho, alto) = acotar(ancho, alto);
     let version = SIGUIENTE.with(|v| {
@@ -321,36 +397,49 @@ pub fn pedir_con(
         n
     });
     let clave: Clave = (path.to_path_buf(), ancho, alto, ajuste, version);
-    let ya = EN_CURSO.with_borrow_mut(|e| {
-        if let Some((_, esperan)) = e
-            .iter_mut()
-            .find(|(k, _)| k.0 == clave.0 && k.1 == clave.1 && k.2 == clave.2 && k.3 == clave.3)
-        {
-            esperan.push(Box::new(listo));
-            true
+    let (ya, cuenta) = EN_CURSO.with_borrow_mut(|e| {
+        if let Some((_, esperan, cuenta)) = e.iter_mut().find(|(k, _, _)| {
+            k.1 == clave.1 && k.2 == clave.2 && k.3 == clave.3 && misma_ruta(&k.0, &clave.0)
+        }) {
+            esperan.push(listo);
+            cuenta.fetch_add(interes, Ordering::Relaxed);
+            (true, cuenta.clone())
         } else {
-            e.push((clave.clone(), vec![Box::new(listo)]));
-            false
+            let cuenta = Arc::new(AtomicUsize::new(interes));
+            e.push((clave.clone(), vec![listo], cuenta.clone()));
+            (false, cuenta)
         }
     });
     if ya {
-        return;
+        return Some(cuenta);
     }
+    let en_hilo = cuenta.clone();
     glib::spawn_future_local(async move {
         let ruta = clave.0.clone();
-        let r = gio::spawn_blocking(move || decodificar(&ruta, ancho, alto, ajuste))
-            .await
-            .ok()
-            .flatten()
-            .map(textura);
-        let vigente = EN_CURSO.with_borrow(|e| e.iter().any(|(k, _)| *k == clave));
+        let r = gio::spawn_blocking(move || {
+            // Nadie la espera ya (la celda salió de la pantalla): no se decodifica.
+            if en_hilo.load(Ordering::Relaxed) == 0 {
+                return None;
+            }
+            let _turno = Turno::tomar();
+            // Mientras esperaba el turno pudo dejar de hacer falta.
+            if en_hilo.load(Ordering::Relaxed) == 0 {
+                return None;
+            }
+            decodificar(&ruta, ancho, alto, ajuste)
+        })
+        .await
+        .ok()
+        .flatten()
+        .map(textura);
+        let vigente = EN_CURSO.with_borrow(|e| e.iter().any(|(k, _, _)| *k == clave));
         let r = if vigente { r } else { None };
         if let Some(t) = &r {
             guardar(clave.clone(), t);
         }
         let esperan = EN_CURSO.with_borrow_mut(|e| {
             e.iter()
-                .position(|(k, _)| *k == clave)
+                .position(|(k, _, _)| *k == clave)
                 .map(|n| e.remove(n).1)
                 .unwrap_or_default()
         });
@@ -358,11 +447,12 @@ pub fn pedir_con(
             f(r.clone());
         }
     });
+    Some(cuenta)
 }
 
 /// Invalida una imagen modificada en disco, incluidos los pedidos anteriores en vuelo.
 pub fn invalidar(path: &Path) {
-    EN_CURSO.with_borrow_mut(|e| e.retain(|(k, _)| k.0 != path));
+    EN_CURSO.with_borrow_mut(|e| e.retain(|(k, _, _)| k.0 != path));
     CACHE.with_borrow_mut(|c| {
         c.orden.retain(|(k, _, _)| k.0 != path);
         c.bytes = c.orden.iter().map(|(_, _, bytes)| bytes).sum();

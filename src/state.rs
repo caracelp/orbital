@@ -80,6 +80,27 @@ pub struct AppState {
     pub citas_estilo: orbital_citas::estilos::Estilo,
     /// Última carpeta de destino al importar fuentes (081): `citas_carpeta_importar`.
     pub citas_carpeta_importar: Option<String>,
+    /// Ground o Garden y la vista de Medios (082): `garden`.
+    pub garden: GardenState,
+}
+
+/// Lo que Garden recuerda entre sesiones (082, contrato de interfaz §5).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GardenState {
+    pub modo: crate::garden::Modo,
+    /// El módulo visible (`medios`); vacío = el primero.
+    pub modulo: String,
+    pub medios: MediosState,
+}
+
+/// La vista de Medios: vista, forma y la consulta (sin el texto de búsqueda).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MediosState {
+    /// `coleccion`, `diario` o `listas`; vacío = `coleccion`.
+    pub vista: String,
+    /// La vista de lista compacta en lugar de la grilla.
+    pub lista: bool,
+    pub consulta: orbital_garden::Consulta,
 }
 
 /// Preferencias de Notas parecidas (080): `parecidas_modelo`, `parecidas_excluir` y
@@ -294,6 +315,7 @@ impl AppState {
             parecidas,
             citas_estilo,
             citas_carpeta_importar,
+            garden: garden_from(&entries),
         }
     }
 
@@ -451,6 +473,7 @@ impl AppState {
         if let Some(c) = &self.citas_carpeta_importar {
             entries.push(("citas_carpeta_importar", PropValue::Text(c.clone())));
         }
+        garden_entries(&self.garden, &mut entries);
         if !self.text_colors.is_empty() {
             let pairs = self
                 .text_colors
@@ -544,6 +567,134 @@ fn indice_entries(
             PropValue::List(d.excluir.iter().cloned().map(PropValue::Text).collect()),
         ));
     }
+}
+
+/// `garden:` (082). Lo que falta o no se entiende queda con el valor de fábrica.
+fn garden_from(entries: &[orbital_vault::props::PropEntry]) -> GardenState {
+    use orbital_garden::{Estado, Medio, Orden, Puntuacion};
+    let Some(PropValue::Map(g)) = find(entries, "garden").map(|e| &e.value) else {
+        return GardenState::default();
+    };
+    let get = |m: &[(String, PropValue)], k: &str| -> Option<PropValue> {
+        m.iter().find(|(c, _)| c == k).map(|(_, v)| v.clone())
+    };
+    let texto = |v: Option<PropValue>| -> Option<String> {
+        match v? {
+            PropValue::Text(s) | PropValue::Number(s) => Some(s),
+            PropValue::Bool(b) => Some(b.to_string()),
+            _ => None,
+        }
+    };
+    let lista = |v: Option<PropValue>| -> Vec<String> {
+        match v {
+            Some(PropValue::List(l)) => l
+                .iter()
+                .filter_map(|x| x.as_text().map(str::to_owned))
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    let mut st = GardenState {
+        modo: crate::garden::Modo::leer(&texto(get(g, "modo")).unwrap_or_default()),
+        modulo: texto(get(g, "modulo")).unwrap_or_default(),
+        medios: MediosState::default(),
+    };
+    if let Some(PropValue::Map(m)) = get(g, "medios") {
+        let c = &mut st.medios.consulta;
+        st.medios.vista = texto(get(&m, "vista")).unwrap_or_default();
+        st.medios.lista = texto(get(&m, "forma")).is_some_and(|f| f == "lista");
+        c.medio = texto(get(&m, "tipo"))
+            .filter(|t| t != "todo" && !t.is_empty())
+            .map(|t| Medio::leer(&t));
+        if let Some(o) = texto(get(&m, "orden")).and_then(|o| Orden::leer(&o)) {
+            c.orden = o;
+        }
+        c.descendente = texto(get(&m, "descendente")).is_some_and(|d| d == "true");
+        if let Some(PropValue::Map(f)) = get(&m, "filtros") {
+            for e in lista(get(&f, "estado")) {
+                if let Some(e) = Estado::leer(&e) {
+                    c.estados |= e.bit();
+                }
+            }
+            c.puntuacion_min = texto(get(&f, "puntuacion-min")).and_then(|p| Puntuacion::leer(&p));
+            c.solo_me_gusta = texto(get(&f, "me-gusta")).is_some_and(|d| d == "true");
+            c.generos = lista(get(&f, "generos"))
+                .into_iter()
+                .map(|g| g.to_lowercase().into())
+                .collect();
+            c.decada = texto(get(&f, "decada")).and_then(|d| d.parse().ok());
+        }
+    }
+    st
+}
+
+fn garden_entries(g: &GardenState, entries: &mut Vec<(&'static str, PropValue)>) {
+    if *g == GardenState::default() {
+        return;
+    }
+    let t = |s: &str| PropValue::Text(s.to_owned());
+    let c = &g.medios.consulta;
+    let estados: Vec<PropValue> = orbital_garden::Estado::TODOS
+        .iter()
+        .filter(|e| c.estados & e.bit() != 0)
+        .map(|e| t(e.clave()))
+        .collect();
+    let filtros = vec![
+        ("estado".to_owned(), PropValue::List(estados)),
+        (
+            "puntuacion-min".to_owned(),
+            PropValue::Number(
+                c.puntuacion_min
+                    .map_or_else(|| "0".to_owned(), |p| p.texto()),
+            ),
+        ),
+        ("me-gusta".to_owned(), PropValue::Bool(c.solo_me_gusta)),
+        (
+            "generos".to_owned(),
+            PropValue::List(c.generos.iter().map(|g| t(g)).collect()),
+        ),
+        (
+            "decada".to_owned(),
+            c.decada
+                .map_or(PropValue::Null, |d| PropValue::Number(d.to_string())),
+        ),
+    ];
+    let medios = vec![
+        (
+            "vista".to_owned(),
+            t(if g.medios.vista.is_empty() {
+                "coleccion"
+            } else {
+                &g.medios.vista
+            }),
+        ),
+        (
+            "forma".to_owned(),
+            t(if g.medios.lista { "lista" } else { "grilla" }),
+        ),
+        (
+            "tipo".to_owned(),
+            t(c.medio.as_ref().map_or("todo", |m| m.clave())),
+        ),
+        ("orden".to_owned(), t(c.orden.clave())),
+        ("descendente".to_owned(), PropValue::Bool(c.descendente)),
+        ("filtros".to_owned(), PropValue::Map(filtros)),
+    ];
+    entries.push((
+        "garden",
+        PropValue::Map(vec![
+            ("modo".to_owned(), t(g.modo.clave())),
+            (
+                "modulo".to_owned(),
+                t(if g.modulo.is_empty() {
+                    "medios"
+                } else {
+                    &g.modulo
+                }),
+            ),
+            ("medios".to_owned(), PropValue::Map(medios)),
+        ]),
+    ));
 }
 
 fn parecidas_from(entries: &[orbital_vault::props::PropEntry]) -> Parecidas {
@@ -647,6 +798,39 @@ mod tests {
                 .unwrap()
                 .contains("line_numbers: false")
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Garden (082): el modo, el módulo y la vista de Medios van y vuelven; un estado viejo, sin
+    /// la clave, abre en Ground.
+    #[test]
+    fn garden_ida_y_vuelta() {
+        use orbital_garden::{Estado, Medio, Orden, Puntuacion};
+        let dir = std::env::temp_dir().join(format!("orbital-state-garden-{}", std::process::id()));
+        let file = dir.join("estado.yaml");
+        let viejo = AppState::default();
+        viejo.save_to(&file).unwrap();
+        assert!(!fs::read_to_string(&file).unwrap().contains("garden"));
+        assert_eq!(
+            AppState::load_from(&file).garden.modo,
+            crate::garden::Modo::Ground
+        );
+        let mut s = AppState::default();
+        s.garden.modo = crate::garden::Modo::Garden;
+        s.garden.modulo = "medios".into();
+        s.garden.medios.vista = "diario".into();
+        s.garden.medios.lista = true;
+        let c = &mut s.garden.medios.consulta;
+        c.medio = Some(Medio::Libro);
+        c.orden = Orden::Puntuacion;
+        c.descendente = true;
+        c.estados = Estado::Terminada.bit() | Estado::EnPausa.bit();
+        c.puntuacion_min = Puntuacion::leer("3.5");
+        c.solo_me_gusta = true;
+        c.generos = vec!["terror".into()];
+        c.decada = Some(1920);
+        s.save_to(&file).unwrap();
+        assert_eq!(AppState::load_from(&file), s);
         let _ = fs::remove_dir_all(dir);
     }
 

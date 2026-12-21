@@ -113,6 +113,9 @@ pub struct SearchIndex {
     /// Sube cada vez que se agrega, cambia o quita una nota de fuente (`type: fuente`, 081):
     /// el catálogo de citas se vuelve a armar solo cuando cambia.
     generacion_fuentes: u64,
+    /// Sube cada vez que se agrega, cambia o quita una obra (`type: obra`) o una lista de medios
+    /// (`type: lista-medios`) (082): Garden vuelve a armar su colección solo cuando cambia.
+    generacion_garden: u64,
 }
 
 /// Las generaciones de fuentes son únicas en todo el proceso: dos índices (dos bóvedas, o el
@@ -129,6 +132,26 @@ impl Doc {
             .iter()
             .any(|(k, v)| k == crate::props::TYPE_KEY && v == "fuente")
     }
+
+    fn tiene_tipo(&self, tipo: &str) -> bool {
+        self.props
+            .iter()
+            .any(|(k, v)| k == crate::props::TYPE_KEY && v == tipo)
+    }
+
+    /// `type: obra` (o el alias `tipo`): una obra del registro de medios de Garden (082).
+    pub fn es_obra(&self) -> bool {
+        self.tiene_tipo("obra")
+    }
+
+    /// `type: lista-medios` (o el alias `tipo`): una lista personal de Medios (082).
+    pub fn es_lista_medios(&self) -> bool {
+        self.tiene_tipo("lista-medios")
+    }
+
+    fn es_de_garden(&self) -> bool {
+        self.es_obra() || self.es_lista_medios()
+    }
 }
 
 impl SearchIndex {
@@ -136,6 +159,7 @@ impl SearchIndex {
         Self {
             docs: HashMap::new(),
             generacion_fuentes: siguiente_generacion(),
+            generacion_garden: siguiente_generacion(),
         }
     }
 
@@ -358,6 +382,7 @@ impl SearchIndex {
         Self {
             docs,
             generacion_fuentes: siguiente_generacion(),
+            generacion_garden: siguiente_generacion(),
         }
     }
 
@@ -366,10 +391,19 @@ impl SearchIndex {
         self.generacion_fuentes
     }
 
-    /// Si la nota es o era una fuente, el catálogo de citas cambia.
+    /// Ver [`SearchIndex::generacion_garden`] (082).
+    pub fn generacion_garden(&self) -> u64 {
+        self.generacion_garden
+    }
+
+    /// Si la nota es o era una fuente, el catálogo de citas cambia; si es o era una obra o una
+    /// lista de medios, la colección de Garden.
     fn tocar_fuente(&mut self, antes: Option<&Doc>, despues: Option<&Doc>) {
         if antes.is_some_and(Doc::es_fuente) || despues.is_some_and(Doc::es_fuente) {
             self.generacion_fuentes = siguiente_generacion();
+        }
+        if antes.is_some_and(Doc::es_de_garden) || despues.is_some_and(Doc::es_de_garden) {
+            self.generacion_garden = siguiente_generacion();
         }
     }
 
@@ -403,10 +437,13 @@ impl SearchIndex {
             doc.modified = meta.modified().ok();
             doc.created = meta.created().ok();
         }
+        let (fuente, garden) = (doc.es_fuente(), doc.es_de_garden());
         let antes = self.docs.insert(path.clone(), doc);
-        let despues = self.docs.get(path);
-        if antes.as_ref().is_some_and(Doc::es_fuente) || despues.is_some_and(Doc::es_fuente) {
+        if fuente || antes.as_ref().is_some_and(Doc::es_fuente) {
             self.generacion_fuentes = siguiente_generacion();
+        }
+        if garden || antes.as_ref().is_some_and(Doc::es_de_garden) {
+            self.generacion_garden = siguiente_generacion();
         }
     }
 

@@ -156,6 +156,22 @@ pub(crate) const TRAZOS: &[(&str, &str)] = &[
         "tarjetas",
         "M8 7h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM4 15V5a1 1 0 0 1 1-1h11",
     ),
+    // Garden (082): el alternador (un brote de dos hojas sobre el suelo), el módulo Medios (una
+    // claqueta) y el «me gusta».
+    (
+        "garden",
+        "M5 20h14M12 20v-8M12 12c0-3.9 2.9-7 7-7c0 3.9-2.9 7-7 7zM12 14c0-3-2.4-5.5-5.5-5.5c0 3 2.4 5.5 5.5 5.5z",
+    ),
+    (
+        "medios",
+        "M4 9h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 9l1-4.5 15 0 0 4.5M8.5 4.5 7 9m6.5-4.5L12 9m6.5-4.5L17 9",
+    ),
+    (
+        "corazon",
+        "M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z",
+    ),
+    // Cerrar o quitar (082: ficha, registros y listas).
+    ("cerrar", "M6 6l12 12M18 6l-12 12"),
     // Tipos de propiedad.
     ("prop-texto", "M4 7h16M4 12h16M4 17h10"),
     ("prop-numero", "M10 4L8 20M16 4l-2 16M5 9h15M4 15h15"),
@@ -215,6 +231,32 @@ pub(crate) fn dibujar(
     stroke.set_line_cap(gsk::LineCap::Round);
     stroke.set_line_join(gsk::LineJoin::Round);
     snapshot.append_stroke(&path, &stroke, color);
+    snapshot.restore();
+}
+
+/// Como [`dibujar`], pero relleno (estrellas y corazones de Garden, 082). `fraccion` (0 a 1)
+/// recorta el relleno desde la izquierda: media estrella es `0.5`.
+pub(crate) fn rellenar(
+    snapshot: &gtk::Snapshot,
+    nombre: &str,
+    x: f32,
+    y: f32,
+    lado: f32,
+    fraccion: f32,
+    color: &gdk::RGBA,
+) {
+    let Some(path) = trazo(nombre) else { return };
+    let escala = lado / 24.0;
+    snapshot.save();
+    snapshot.translate(&graphene::Point::new(x, y));
+    if fraccion < 1.0 {
+        snapshot.push_clip(&graphene::Rect::new(0.0, 0.0, lado * fraccion, lado));
+    }
+    snapshot.scale(escala, escala);
+    snapshot.append_fill(&path, gsk::FillRule::Winding, color);
+    if fraccion < 1.0 {
+        snapshot.pop();
+    }
     snapshot.restore();
 }
 

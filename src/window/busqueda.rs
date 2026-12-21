@@ -79,6 +79,7 @@ impl Window {
                 this.refrescar_iconos_ui();
                 this.drain_search_updates();
                 this.refresh_panel_parecidas();
+                this.garden_refrescar();
             }
         });
     }
@@ -144,6 +145,7 @@ impl Window {
             this.0
                 .code_editor
                 .set_search_index(this.0.search_index.borrow().clone());
+            this.garden_refrescar();
             this.drain_search_updates();
         });
     }

@@ -1198,3 +1198,182 @@ Soporta tres sintaxis 100 % Markdown (compatibles con *Obsidian Columns*) con re
 
 
 
+
+## Garden: medios y listas
+
+Todo es Markdown y YAML legibles sin Orbital. No hay base de datos ni archivo propio. Guía de uso:
+[garden.md](garden.md).
+
+Todo es Markdown y YAML legibles sin Orbital. No hay base de datos ni archivo propio.
+
+### Carpetas
+
+```
+<bóveda>/
+└── wiki/
+    └── garden/
+        ├── medios/
+        │   ├── peliculas/      Nosferatu (1922).md …
+        │   ├── series/
+        │   ├── canciones/
+        │   ├── videojuegos/
+        │   ├── libros/
+        │   └── portadas/       nosferatu-1922.jpg …
+        └── listas/             Terror de los 20.md …
+```
+
+- Las carpetas son **dónde se crean** obras, portadas y listas nuevas. Orbital reconoce obras y
+  listas **por su `type`**, estén donde estén.
+- La raíz es configurable por bóveda en `.orbital/config.yaml`:
+
+  ```yaml
+  garden:
+    medios: wiki/garden/medios
+    listas: wiki/garden/listas
+  ```
+
+  Sin la clave valen esos valores. Las subcarpetas por tipo y `portadas/` cuelgan de `medios`.
+- Nada de Garden va en `raw/`. Las portadas no son fuentes inmutables: se pueden reemplazar.
+- Las carpetas se crean recién al guardar la primera obra o lista.
+
+### Nota de obra
+
+```markdown
+---
+type: obra
+medio: pelicula
+title: Nosferatu
+titulo-original: "Nosferatu, eine Symphonie des Grauens"
+anio: 1922
+creador:
+  - F. W. Murnau
+generos: [terror, expresionismo]
+duracion: 94
+portada: "[[portadas/nosferatu-1922.jpg]]"
+estado: terminada
+puntuacion: 4.5
+me-gusta: true
+registros:
+  - 2026-10-31
+  - 2024-10-30
+agregada: 2024-10-30
+tags: [cine-mudo]
+---
+La sombra en la escalera sigue siendo lo mejor que se filmó…
+```
+
+### Propiedades comunes
+
+| Propiedad | Tipo (Bases) | Regla |
+|---|---|---|
+| `type` | texto | `obra`. Alias `tipo` como en toda la bóveda |
+| `medio` | texto | `pelicula`, `serie`, `cancion`, `videojuego`, `libro`. Sin tildes. Otro valor: tipo «otro», se conserva |
+| `title` | texto | Obligatorio. Se muestra tal cual |
+| `titulo-original` | texto | Opcional |
+| `anio` | número | Año de estreno o publicación. Entero de 4 cifras o vacío |
+| `creador` | lista de textos | Dirección (película), creación (serie), artista (canción), estudio (videojuego), autoría (libro). La interfaz cambia la etiqueta, la clave es la misma |
+| `generos` | lista de textos | En minúscula, libres |
+| `portada` | enlace | Wikilink a la imagen, resuelto con la regla de `![[…]]`. Vacío: sin portada |
+| `estado` | texto | `pendiente`, `en-curso`, `terminada`, `abandonada`, `en-pausa` |
+| `puntuacion` | número | `0.5` a `5` en pasos de `0.5`. Ausente = sin puntuar. Otro valor: se conserva y se marca inválido |
+| `me-gusta` | booleano | Ausente = `false`. Orbital escribe la clave solo si es `true` y la quita al desmarcar |
+| `registros` | lista de fechas | `AAAA-MM-DD`, sin repetir, de la más nueva a la más vieja |
+| `agregada` | fecha | Día en que se cargó. La pone Orbital al crear |
+| `progreso` | texto | Opcional y libre: `T2E5`, `p. 140`, `60 %` |
+| `tags` | lista | Etiquetas comunes de la bóveda |
+| `id` | texto | El de toda nota de Orbital, si lo tiene; Garden no lo exige |
+
+### Propiedades por tipo
+
+| `medio` | Propiedades propias |
+|---|---|
+| `pelicula` | `duracion` (minutos, número) |
+| `serie` | `temporadas` (número), `episodios` (número), `en-emision` (booleano) |
+| `cancion` | `album` (texto), `duracion` (`m:ss`, texto) |
+| `videojuego` | `plataformas` (lista), `horas` (número, horas jugadas) |
+| `libro` | `paginas` (número), `editorial` (texto), `isbn` (texto), `fuente` (enlace a una fuente bibliográfica, opcional) |
+
+### Identificadores externos (reservados)
+
+Reservados para completar datos desde catálogos en línea. La ficha los muestra, se editan a mano y
+se conservan.
+
+| Propiedad | Catálogo |
+|---|---|
+| `id-openlibrary` | Libros (obra: `OL…W`) |
+| `id-musicbrainz` | Música (grabación o lanzamiento, UUID) |
+| `id-tmdb` | Películas y series (`movie/603`, `tv/1399`) |
+| `id-igdb` | Videojuegos (número) |
+| `isbn` | Libros (ISBN-13 sin guiones) |
+
+Planos y con prefijo `id-` para que Bases y las consultas los lean como texto simple.
+
+### Reglas de escritura
+
+- Orbital crea la nota con las propiedades en el orden de la tabla y omite las vacías.
+- Al editar, cambia solo las líneas de la propiedad que cambió. Las claves desconocidas, los comentarios y el orden existente se conservan.
+- La reseña es el cuerpo. Garden lo escribe solo al crear la nota o cuando se edita la reseña
+  en la ficha; en ese caso reemplaza el cuerpo entero (lo avisa si el cuerpo tiene encabezados o
+  bloques que la ficha no muestra, y ofrece «Abrir la nota» en su lugar).
+
+### Nombre del archivo
+
+`Título (Año).md`. Sin año: `Título.md`. Si ya existe una nota con ese nombre en la bóveda:
+`Título (Año, película).md`; si aún choca, `Título (Año, película) 2.md`. Los caracteres que no
+pueden ir en un nombre se limpian como en toda nota nueva.
+
+### Portadas
+
+- Se guardan en `<medios>/portadas/` con nombre `<título-en-minúscula-sin-tildes>-<año>.<ext>` (único
+  con `-2`, `-3`…).
+- Si la imagen elegida mide más de **900 px** de alto (o de ancho, si es apaisada) o pesa más de
+  **300 KB**, se guarda reducida a 900 px en el lado mayor, como JPEG de calidad 85 (PNG si tiene
+  transparencia). Si no, se copia tal cual.
+- Al reemplazar una portada, la anterior va a la papelera (nunca se borra directo).
+
+### Nota de lista
+
+```markdown
+---
+type: lista-medios
+title: Terror de los 20
+numerada: true
+agregada: 2026-12-20
+---
+Lo mejor del expresionismo y alrededores.
+
+1. [[Nosferatu (1922)]] — la escena de la escalera
+2. [[El gabinete del doctor Caligari (1920)]]
+3. [[Häxan (1922)]] — documental y pesadilla
+```
+
+- `type: lista-medios`. `numerada` (booleano) dice si el orden es un ranking.
+- El primer párrafo antes de la lista es la descripción.
+- La **primera lista Markdown** del cuerpo (numerada o con viñetas) son las entradas, en orden. Cada
+  elemento es un wikilink a la nota de la obra, seguido opcionalmente de ` — comentario`.
+- Orbital reescribe solo esa lista al reordenar, agregar o quitar. Lo demás del cuerpo se conserva.
+- Al renombrar una obra, los enlaces se actualizan como en toda la bóveda.
+
+### Ejemplos con Bases y consultas
+
+Las obras se filtran y ordenan como cualquier nota. Base `wiki/garden/Libros.base`, de la mejor
+puntuada a la peor:
+
+```yaml
+format_version: 1
+view: table
+columns: [{property: title, label: Título, type: auto}, {property: anio, label: Año, type: number}, {property: puntuacion, label: Puntuación, type: number}]
+filters: [{property: type, value: obra}, {property: medio, value: libro}]
+sort: {property: puntuacion, descending: true}
+```
+
+Consulta en una nota, con las películas que te gustan:
+
+````markdown
+```consulta
+[type:obra] [medio:pelicula] [me-gusta:true]
+vista: tabla
+columnas: title, anio, puntuacion
+orden: puntuacion desc
+```
+````

@@ -30,7 +30,7 @@ pub(super) struct DriveUi {
     /// Carpetas de copias de la caché abiertas con otra aplicación (sus cambios se suben).
     pub(super) vigiladas: HashMap<PathBuf, gio::FileMonitor>,
     /// Embeds «solo en Drive» pedidos al motor (no se piden dos veces).
-    pedidos: std::collections::HashSet<String>,
+    pub(super) pedidos: std::collections::HashSet<String>,
     /// La ruta abierta que se le avisó al motor (no se libera mientras está abierta).
     abierta: Option<String>,
     pub(super) conflictos: Arc<Vec<InfoConflicto>>,
