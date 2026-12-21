@@ -606,20 +606,32 @@ impl Medios {
 
     /// Escribe un campo en la nota `ruta`.
     pub fn escribir_campo(&self, ruta: RelPath, campo: Campo) {
+        self.escribir_campos(ruta, vec![campo]);
+    }
+
+    /// Escribe varios campos en la nota `ruta`, uno tras otro en la misma tarea (dos tareas
+    /// separadas leerían la misma versión y la segunda pisaría a la primera).
+    pub fn escribir_campos(&self, ruta: RelPath, campos: Vec<Campo>) {
         let Some(vault) = self.0.anfitrion.boveda() else {
             return;
         };
-        let (clave, valor) = orbital_garden::escribir::cambio(campo);
+        let cambios: Vec<_> = campos
+            .into_iter()
+            .map(orbital_garden::escribir::cambio)
+            .collect();
         let this = self.clone();
         glib::spawn_future_local(async move {
             let r = ruta.clone();
             let res = gio::spawn_blocking(move || {
                 let ctx = crate::write_ctx::now(Some(vault.config()));
-                let nota = vault.read_note(&r)?;
-                match &valor {
-                    Some(v) => vault.set_prop(&nota, clave, v, &ctx),
-                    None => vault.remove_prop(&nota, clave, &ctx),
+                for (clave, valor) in &cambios {
+                    let nota = vault.read_note(&r)?;
+                    match valor {
+                        Some(v) => vault.set_prop(&nota, clave, v, &ctx)?,
+                        None => vault.remove_prop(&nota, clave, &ctx)?,
+                    };
                 }
+                Ok::<_, orbital_vault::VaultError>(())
             })
             .await;
             match res {
@@ -817,10 +829,11 @@ impl Medios {
                 .anfitrion
                 .aviso("La fecha es futura: se registró igual");
         }
-        self.escribir_campo(ruta.clone(), Campo::Registros(registros));
+        let mut campos = vec![Campo::Registros(registros)];
         if pendiente {
-            self.escribir_campo(ruta, Campo::Estado(Some(orbital_garden::Estado::Terminada)));
+            campos.push(Campo::Estado(Some(orbital_garden::Estado::Terminada)));
         }
+        self.escribir_campos(ruta, campos);
     }
 
     pub fn quitar_registro(&self, n: u32, fecha: orbital_garden::Fecha) {

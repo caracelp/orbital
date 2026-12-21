@@ -74,7 +74,14 @@ fn garden_alternar_conserva_ground() {
     glib::MainContext::default().block_on(async {
         let root = boveda_de_prueba("alternar");
         let window = abrir(&app, &root);
-        window.show_path("wiki/nota.md");
+        let vault = orbital_vault::open(&root).unwrap();
+        let entry = vault
+            .entries()
+            .iter()
+            .find(|e| e.path.as_str() == "wiki/nota.md")
+            .cloned()
+            .unwrap();
+        window.show_entry(Arc::new(entry));
         assert!(
             esperar(|| window.0.current_entry.borrow().is_some()).await,
             "la nota abre"
