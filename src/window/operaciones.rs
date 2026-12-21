@@ -315,6 +315,9 @@ impl Window {
                 de: from.as_str().to_owned(),
                 a: to.as_str().to_owned(),
             });
+            // El avance de repaso de sus tarjetas sigue a la ruta nueva desde ya (el almacén es
+            // de este equipo y no espera a Drive).
+            self.seguir_renombre_en_flashcards(&from, &to);
             return self.toast(&if en_linea {
                 format!("«{}» se renombra en Drive", from.file_name())
             } else {
@@ -384,6 +387,8 @@ impl Window {
                 self.seguir_renombre_en_plegado(&from, &to);
                 // Los íconos personalizados también (062).
                 self.seguir_renombre_en_iconos(&from, &to);
+                // Y el avance de repaso de sus tarjetas (clave `ruta//id`).
+                self.seguir_renombre_en_flashcards(&from, &to);
                 if let Some(error) = enlaces_err {
                     self.toast(&format!("No se pudo migrar la URL asociada: {error}"));
                 }

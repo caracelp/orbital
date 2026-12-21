@@ -40,9 +40,12 @@ impl TipoTarjeta {
 /// Tarjeta lista para estudiar, extraída de una nota Markdown de la bóveda.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tarjeta {
-    /// Identificador único estable (ej. `fc-001`, `fc-001#b`, `fc-001#c2`, o `auto-…`).
+    /// Clave única en la bóveda: `<ruta de la nota>//<id en la nota>` (ej. `wiki/a.md//fc-001`,
+    /// `wiki/a.md//fc-001#b`, `wiki/a.md//auto-…#c2`). Es la clave del almacén SRS: los ids de
+    /// la nota (`fc-001`) se repiten entre notas y solos no alcanzan. Ver [`clave_tarjeta`].
     pub id: String,
-    /// Grupo de hermanas (para enterrar hermanas hasta mañana en Cloze o bidireccionales).
+    /// Grupo de hermanas (para enterrar hermanas hasta mañana en Cloze o bidireccionales), con la
+    /// misma forma que `id`: dos notas con `fc-001` no se entierran entre sí.
     pub grupo_hermanas: String,
     pub tipo: TipoTarjeta,
     pub anverso: String,
@@ -64,6 +67,60 @@ pub struct Tarjeta {
     pub linea: usize,
     /// Contexto cercano de la nota (encabezado + extracto) para el panel «Contexto vivo» (`C`).
     pub contexto: String,
+}
+
+/// Separador entre la ruta de la nota y el id de la tarjeta en [`Tarjeta::id`]. Una ruta de la
+/// bóveda nunca tiene `//` (no admite componentes vacíos), así que la primera aparición separa
+/// sin ambigüedad aunque el nombre del archivo o el id tengan `#` o `/`.
+pub const SEPARADOR_CLAVE: &str = "//";
+
+/// Clave de una tarjeta en la bóveda: `<ruta de la nota>//<id en la nota>`.
+pub fn clave_tarjeta(ruta_nota: &str, id_en_nota: &str) -> String {
+    let mut k = String::with_capacity(ruta_nota.len() + SEPARADOR_CLAVE.len() + id_en_nota.len());
+    k.push_str(ruta_nota);
+    k.push_str(SEPARADOR_CLAVE);
+    k.push_str(id_en_nota);
+    k
+}
+
+/// La clave (o ruta) `clave` después de que la nota o carpeta `desde` pasó a `hasta`; `None` si
+/// no está adentro. Después de `desde` tiene que venir `/` (`//id` de una nota o `/…` de una
+/// carpeta): otra nota cuyo nombre empiece igual (`a.md` y `a.mdx`) no cuenta.
+pub fn clave_renombrada(clave: &str, desde: &str, hasta: &str) -> Option<String> {
+    if desde.is_empty() {
+        return None;
+    }
+    let resto = clave.strip_prefix(desde)?;
+    if resto.is_empty() {
+        return Some(hasta.to_owned());
+    }
+    resto.starts_with('/').then(|| format!("{hasta}{resto}"))
+}
+
+impl Tarjeta {
+    /// El id tal como se escribe en la nota (`fc-001`, `fc-001#b`), sin la ruta.
+    pub fn id_local(&self) -> &str {
+        self.id
+            .split_once(SEPARADOR_CLAVE)
+            .map_or(self.id.as_str(), |(_, id)| id)
+    }
+
+    /// La nota o carpeta `desde` pasó a `hasta`: la tarjeta, si es de ahí, toma la ruta nueva
+    /// (clave, hermanas, nota y carpeta). Devuelve si cambió.
+    pub fn renombrar_ruta(&mut self, desde: &str, hasta: &str) -> bool {
+        let Some(ruta) = clave_renombrada(&self.ruta_nota, desde, hasta) else {
+            return false;
+        };
+        if let Some(id) = clave_renombrada(&self.id, desde, hasta) {
+            self.id = id;
+        }
+        if let Some(g) = clave_renombrada(&self.grupo_hermanas, desde, hasta) {
+            self.grupo_hermanas = g;
+        }
+        self.carpeta = carpeta_de(&ruta);
+        self.ruta_nota = ruta;
+        true
+    }
 }
 
 /// Segmento de comparación carácter por carácter para `tipo=escribir`.
@@ -453,12 +510,17 @@ pub fn extraer_tarjetas_nota(ruta_nota: &str, texto: &str) -> Vec<Tarjeta> {
                     _ => (cuerpo_completo.trim().to_owned(), None, String::new()),
                 };
 
-                let base_id = atr.id.clone().unwrap_or_else(|| {
-                    format!(
-                        "auto-{}",
-                        fnv1a_hex(&format!("{ruta_nota}|{anverso_raw}|{reverso_raw}"))
-                    )
-                });
+                // Los ids automáticos no llevan la ruta en el hash: la clave ya la tiene adelante
+                // y así sobreviven a renombrar la nota.
+                let base_id = clave_tarjeta(
+                    ruta_nota,
+                    &atr.id.clone().unwrap_or_else(|| {
+                        format!(
+                            "auto-{}",
+                            fnv1a_hex(&format!("{anverso_raw}|{reverso_raw}"))
+                        )
+                    }),
+                );
                 let mut etiquetas = tags_nota.clone();
                 for t in atr.tags {
                     if !etiquetas.contains(&t) {
@@ -601,7 +663,7 @@ pub fn extraer_tarjetas_nota(ruta_nota: &str, texto: &str) -> Vec<Tarjeta> {
         if trim.contains("{{c") {
             let huecos = encontrar_clozes(trim);
             if !huecos.is_empty() {
-                let base_id = format!("cloze-{}", fnv1a_hex(&format!("{ruta_nota}|{trim}")));
+                let base_id = clave_tarjeta(ruta_nota, &format!("cloze-{}", fnv1a_hex(trim)));
                 let contexto = construir_contexto(&ultimo_encabezado, &lineas, i, i);
                 let mut indices: Vec<u32> = huecos.iter().map(|h| h.indice).collect();
                 indices.sort_unstable();
@@ -632,7 +694,10 @@ pub fn extraer_tarjetas_nota(ruta_nota: &str, texto: &str) -> Vec<Tarjeta> {
 
         // ── Caso 3: Sintaxis rápida en línea `Pregunta :: Respuesta` o `A ::: B` ──
         if let Some((front, back, doble)) = parsear_linea_rapida(linea) {
-            let base_id = format!("rap-{}", fnv1a_hex(&format!("{ruta_nota}|{front}|{back}")));
+            let base_id = clave_tarjeta(
+                ruta_nota,
+                &format!("rap-{}", fnv1a_hex(&format!("{front}|{back}"))),
+            );
             let contexto = construir_contexto(&ultimo_encabezado, &lineas, i, i);
             out.push(Tarjeta {
                 id: if doble {

@@ -104,7 +104,12 @@ impl Window {
             let root = vault.root().to_path_buf();
             let datos = gio::spawn_blocking(move || {
                 let ruta_srs = AlmacenSrs::ruta_boveda(&root);
-                let almacen = AlmacenSrs::cargar(&ruta_srs);
+                // Un almacén del formato 1 (claves sin la nota) se pasa al 2 acá, antes de que
+                // la vista pueda guardar encima.
+                let (almacen, migracion) = match AlmacenSrs::cargar_migrando(&ruta_srs) {
+                    Ok(r) => r,
+                    Err(e) => return Err(e.to_string()),
+                };
                 let mut tarjetas = Vec::new();
                 for e in vault.entries() {
                     if Format::from_name(e.path.file_name()) == Some(Format::Md)
@@ -133,13 +138,70 @@ impl Window {
                         }
                     }
                 }
-                (root, tarjetas, prereqs, almacen)
+                Ok((root, tarjetas, prereqs, almacen, migracion))
             })
             .await;
 
-            if let Ok((root, tarjetas, prereqs, almacen)) = datos {
-                this.flashcards_panel()
-                    .cargar_datos(Some(root), tarjetas, prereqs, almacen);
+            match datos {
+                Ok(Ok((root, tarjetas, prereqs, almacen, migracion))) => {
+                    this.flashcards_panel()
+                        .cargar_datos(Some(root), tarjetas, prereqs, almacen);
+                    if let Some(m) = migracion {
+                        let copia = m
+                            .copia
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        this.toast(&format!(
+                            "El repaso ahora guarda el avance de cada tarjeta por nota: las tarjetas empiezan como nuevas. El avance anterior quedó en .orbital/{copia}"
+                        ));
+                    }
+                }
+                // Sin migrar no se abre: la vista guardaría encima del archivo viejo.
+                Ok(Err(e)) => this.toast(&format!(
+                    "No se pudo actualizar el archivo de repaso ({e}); no se tocó nada"
+                )),
+                Err(_) => this.toast("No se pudieron cargar las flashcards"),
+            }
+        });
+    }
+
+    /// Una nota o carpeta cambió de ruta (o se va a mover en Drive): el avance de sus tarjetas
+    /// la sigue. Con la vista de Estudio creada, el almacén vive en ella (y ella guarda); si no,
+    /// se reescribe el archivo en otro hilo.
+    pub(super) fn seguir_renombre_en_flashcards(&self, desde: &RelPath, hasta: &RelPath) {
+        let Some(vault) = self.0.vault.borrow().clone() else {
+            return;
+        };
+        // La vista solo manda si tiene cargada esta bóveda (si es de otra, guardaría lo de
+        // aquella acá; al volver a abrir Estudio se recarga del archivo).
+        if let Some(vista) = self.0.flashcards_panel.get()
+            && vista.es_de_boveda(vault.root())
+        {
+            vista.renombrar_ruta(desde.as_str(), hasta.as_str());
+            return;
+        }
+        let ruta = AlmacenSrs::ruta_boveda(vault.root());
+        if !ruta.exists() {
+            return;
+        }
+        let (desde, hasta) = (desde.as_str().to_owned(), hasta.as_str().to_owned());
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let r = gio::spawn_blocking(move || -> std::io::Result<bool> {
+                let (mut almacen, migracion) = AlmacenSrs::cargar_migrando(&ruta)?;
+                if almacen.renombrar_ruta(&desde, &hasta) {
+                    almacen.guardar(&ruta)?;
+                }
+                Ok(migracion.is_some())
+            })
+            .await;
+            match r {
+                Ok(Ok(false)) => {}
+                Ok(Ok(true)) => this.toast(
+                    "El repaso ahora guarda el avance de cada tarjeta por nota: las tarjetas empiezan como nuevas. El avance anterior quedó en una copia dentro de .orbital",
+                ),
+                _ => this.toast("No se pudo actualizar el avance de repaso de la nota renombrada"),
             }
         });
     }
