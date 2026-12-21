@@ -98,9 +98,28 @@ fn al_pintar(w: &impl IsA<gtk::Widget>, hecho: impl FnOnce(f64) + 'static) {
         let id: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
         let (id2, reloj2, hecho) = (id.clone(), reloj.clone(), hecho.clone());
         let inicio = Instant::now();
+        let fases: Rc<Cell<(f64, f64)>> = Rc::default();
+        let (f1, f2, f3) = (fases.clone(), fases.clone(), fases.clone());
+        let ids: Rc<RefCell<Vec<glib::SignalHandlerId>>> = Rc::default();
+        ids.borrow_mut().push(reloj.connect_layout(move |_| {
+            let (_, b) = f1.get();
+            f1.set((inicio.elapsed().as_secs_f64() * 1000.0, b));
+        }));
+        ids.borrow_mut().push(reloj.connect_paint(move |_| {
+            let (a, _) = f2.get();
+            f2.set((a, inicio.elapsed().as_secs_f64() * 1000.0));
+        }));
+        let (ids2, reloj3) = (ids.clone(), reloj.clone());
         id.set(Some(reloj.connect_after_paint(move |_| {
             if let Some(f) = hecho.borrow_mut().take() {
+                let (a, b) = f3.get();
+                println!(
+                    "ORBITAL_MEDIR_GARDEN: fases del cuadro: disposición hasta {a:.1} ms, dibujo hasta {b:.1} ms"
+                );
                 f(inicio.elapsed().as_secs_f64() * 1000.0);
+            }
+            for i in ids2.borrow_mut().drain(..) {
+                reloj3.disconnect(i);
             }
             if let Some(i) = id2.take() {
                 reloj2.disconnect(i);
@@ -148,6 +167,19 @@ impl Medios {
                 .child(&w)
                 .hscrollbar_policy(gtk::PolicyType::Never)
                 .build();
+            if let Some(g) = w.downcast_ref::<gtk::GridView>() {
+                // Al cambiar el ancho, las columnas que entran (ver `ajustar_columnas`); después
+                // de ubicarse, no en medio.
+                let g = g.downgrade();
+                sc.hadjustment().connect_page_size_notify(move |a| {
+                    let (g, ancho) = (g.clone(), a.page_size() as i32);
+                    glib::idle_add_local_once(move || {
+                        if let Some(g) = g.upgrade() {
+                            grilla::ajustar_columnas(&g, ancho);
+                        }
+                    });
+                });
+            }
             forma.add_named(&sc, Some(n));
         }
         let vacia = adw::StatusPage::builder()
@@ -449,6 +481,10 @@ impl Medios {
                 this.refrescar();
             }
         });
+        if !i.cargada.get() {
+            // Mientras la colección se arma en otro hilo.
+            celda::precalentar(&i.grilla);
+        }
     }
 
     /// Cambia a una colección nueva conservando la obra elegida y la ficha.
@@ -527,6 +563,7 @@ impl Medios {
             .borrow()
             .consultar(&i.consulta.borrow(), &mut indices);
         let calculo = t0.elapsed();
+        grilla::ajustar_columnas(&i.grilla, i.forma.width());
         i.store.volcar(&indices);
         // Una consulta nueva muestra el resultado desde el principio (los lugares del modelo no
         // cambian, así que la vista no vuelve sola al comienzo).

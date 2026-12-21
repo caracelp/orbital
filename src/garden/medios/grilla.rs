@@ -79,6 +79,27 @@ thread_local! {
         const { std::cell::Cell::new((std::time::Duration::ZERO, 0)) };
 }
 
+/// Ancho mínimo de una columna de la grilla: la celda y el relleno de `child` (8 px por lado,
+/// `style.rs`).
+const COLUMNA: i32 = celda::ANCHO + 16;
+/// Relleno horizontal de la grilla (14 px por lado, `style.rs`).
+const RELLENO: i32 = 28;
+
+/// Ajusta `max-columns` a las columnas que entran en `ancho` (el de la ventana de desplazamiento),
+/// con la misma cuenta que `GtkGridView`: la grilla se ve igual, pero `GtkGridView` mantiene
+/// armadas 30 filas de `max-columns` celdas y, con 12 columnas fijas, armaba unas 385 celdas
+/// donde se ven 24: crearlas, darles estilo y ubicarlas pesaba en el primer cuadro y en cada
+/// cambio.
+pub fn ajustar_columnas(grilla: &gtk::GridView, ancho: i32) {
+    if ancho <= 0 {
+        return;
+    }
+    let n = ((ancho - RELLENO).max(0) / COLUMNA).clamp(2, 12) as u32;
+    if grilla.max_columns() != n {
+        grilla.set_max_columns(n);
+    }
+}
+
 /// El nombre accesible de la obra `i`.
 pub type Nombre = Rc<dyn Fn(u32) -> Option<String>>;
 

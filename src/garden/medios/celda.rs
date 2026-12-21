@@ -12,6 +12,7 @@
 //! pedido si todavía no empezó a decodificarse.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -158,6 +159,40 @@ mod imp {
     const INICIALES: usize = 2;
     const TIPO: usize = 3;
 
+    thread_local! {
+        /// Textos compuestos compartidos entre celdas, por texto: las iniciales y el
+        /// «PELÍCULA · 1999» se repiten entre obras, y los títulos vuelven al cambiar de filtro
+        /// y volver. Lugares: título del póster, iniciales del póster y de la fila, tipo.
+        static COMPARTIDAS: RefCell<[HashMap<Box<str>, pango::Layout>; 4]> = Default::default();
+    }
+
+    /// Textos por lugar de [`COMPARTIDAS`] como mucho (al llenarse, se vacía).
+    const COMPARTIDAS_MAX: usize = 1024;
+    const C_TITULO: usize = 0;
+    const C_INICIALES: usize = 1;
+    const C_INICIALES_FILA: usize = 2;
+    const C_TIPO: usize = 3;
+
+    /// El texto compuesto `texto` del lugar `lugar`, compuesto con `hacer` si no estaba.
+    fn compartida(
+        lugar: usize,
+        texto: &str,
+        hacer: impl FnOnce() -> pango::Layout,
+    ) -> pango::Layout {
+        if let Some(l) = COMPARTIDAS.with_borrow(|c| c[lugar].get(texto).cloned()) {
+            return l;
+        }
+        let l = hacer();
+        COMPARTIDAS.with_borrow_mut(|c| {
+            let m = &mut c[lugar];
+            if m.len() >= COMPARTIDAS_MAX {
+                m.clear();
+            }
+            m.insert(texto.into(), l.clone());
+        });
+        l
+    }
+
     impl Celda {
         /// La capa `k`, compuesta la primera vez.
         fn capa(&self, k: usize, hacer: impl FnOnce() -> pango::Layout) -> pango::Layout {
@@ -211,13 +246,18 @@ mod imp {
                     return;
                 }
                 let texto = crate::style::TEXT_FG.rgba(1.0);
+                let lugar = if chica { C_INICIALES_FILA } else { C_INICIALES };
                 let ini = self.capa(INICIALES, || {
-                    let ini = self.obj().create_pango_layout(Some(&d.iniciales));
-                    let mut f = pango::FontDescription::new();
-                    f.set_absolute_size(if chica { 11.0 } else { 34.0 } * f64::from(pango::SCALE));
-                    f.set_weight(pango::Weight::Bold);
-                    ini.set_font_description(Some(&f));
-                    ini
+                    compartida(lugar, &d.iniciales, || {
+                        let ini = self.obj().create_pango_layout(Some(&d.iniciales));
+                        let mut f = pango::FontDescription::new();
+                        f.set_absolute_size(
+                            if chica { 11.0 } else { 34.0 } * f64::from(pango::SCALE),
+                        );
+                        f.set_weight(pango::Weight::Bold);
+                        ini.set_font_description(Some(&f));
+                        ini
+                    })
                 });
                 s.save();
                 if chica {
@@ -234,7 +274,11 @@ mod imp {
                 s.append_layout(&ini, &texto);
                 s.restore();
                 if !chica {
-                    let tipo = self.capa(TIPO, || self.texto(&d.tipo, r.width() as i32 - 20, true));
+                    let tipo = self.capa(TIPO, || {
+                        compartida(C_TIPO, &d.tipo, || {
+                            self.texto(&d.tipo, r.width() as i32 - 20, true)
+                        })
+                    });
                     s.save();
                     s.translate(&graphene::Point::new(
                         r.x() + 10.0,
@@ -299,7 +343,8 @@ mod imp {
             };
             self.imagen(s, &r, 6.0, false);
             let titulo = self.capa(TITULO, || {
-                self.texto(&self.datos.borrow().titulo, ANCHO, false)
+                let d = self.datos.borrow();
+                compartida(C_TITULO, &d.titulo, || self.texto(&d.titulo, ANCHO, false))
             });
             s.save();
             s.translate(&graphene::Point::new(0.0, h + 4.0));
@@ -341,6 +386,27 @@ mod imp {
                 12.0,
             );
         }
+    }
+}
+
+/// Mide de antemano, en las fuentes de las celdas (título, 11 px y las iniciales en 34 px
+/// negrita), las letras de los títulos: la primera vez, cada letra en cada tamaño se lee de la
+/// fuente, y eso eran 20–30 ms del primer cuadro de la grilla. Se hace mientras la colección se
+/// arma en otro hilo. `w`: un widget de la grilla.
+pub fn precalentar(w: &impl IsA<gtk::Widget>) {
+    const LETRAS: &str = "ABCDEFGHIJKLMNÑOPQRSTUVWXYZÁÉÍÓÚÜÇ abcdefghijklmnñopqrstuvwxyzáéíóúüç \
+                          àèìòùâêîôûãõäëïö 0123456789 ·.,:;¿?¡!'’\"«»-–—()&/";
+    for (tam, negrita) in [(None, false), (Some(11.0), false), (Some(34.0), true)] {
+        let l = w.create_pango_layout(Some(LETRAS));
+        if let Some(t) = tam {
+            let mut f = pango::FontDescription::new();
+            f.set_absolute_size(t * f64::from(pango::SCALE));
+            if negrita {
+                f.set_weight(pango::Weight::Bold);
+            }
+            l.set_font_description(Some(&f));
+        }
+        let _ = l.pixel_extents();
     }
 }
 
