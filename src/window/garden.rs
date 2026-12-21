@@ -376,7 +376,9 @@ impl Window {
             // Que el resto del arranque (grafo, etiquetas) no se mezcle con la medición.
             glib::timeout_future(std::time::Duration::from_millis(1500)).await;
             println!("ORBITAL_MEDIR_GARDEN: índice listo; entrando a Garden");
-            let Some(m) = this.entrar_garden() else { return };
+            let Some(m) = this.entrar_garden() else {
+                return;
+            };
             let t = Instant::now();
             while !m.lista_para_medir() && t.elapsed().as_secs() < 20 {
                 glib::timeout_future(espera).await;

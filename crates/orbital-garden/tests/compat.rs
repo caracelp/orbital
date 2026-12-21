@@ -13,17 +13,32 @@ fn boveda() -> (std::path::PathBuf, orbital_vault::Vault) {
     let obra = |sub: &str, n: &str, extra: &str| {
         std::fs::write(
             dir.join(sub).join(format!("{n}.md")),
-            format!("---\ntype: obra\nmedio: {}\ntitle: {n}\n{extra}---\n", &sub[..sub.len() - 1]),
+            format!(
+                "---\ntype: obra\nmedio: {}\ntitle: {n}\n{extra}---\n",
+                &sub[..sub.len() - 1]
+            ),
         )
         .unwrap();
     };
     obra("libros", "Drácula", "anio: 1897\npuntuacion: 4.5\n");
     obra("libros", "Frankenstein", "anio: 1818\npuntuacion: 5\n");
     obra("libros", "Carmilla", "anio: 1872\n");
-    obra("peliculas", "Nosferatu", "anio: 1922\npuntuacion: 4\nme-gusta: true\n");
+    obra(
+        "peliculas",
+        "Nosferatu",
+        "anio: 1922\npuntuacion: 4\nme-gusta: true\n",
+    );
     obra("peliculas", "Metropolis", "anio: 1927\npuntuacion: 3\n");
-    obra("peliculas", "Häxan", "anio: 1922\npuntuacion: 4.5\nme-gusta: true\n");
-    std::fs::write(root.join("wiki/otra.md"), "---\nmedio: libro\n---\nNo es obra.\n").unwrap();
+    obra(
+        "peliculas",
+        "Häxan",
+        "anio: 1922\npuntuacion: 4.5\nme-gusta: true\n",
+    );
+    std::fs::write(
+        root.join("wiki/otra.md"),
+        "---\nmedio: libro\n---\nNo es obra.\n",
+    )
+    .unwrap();
     let vault = orbital_vault::open(&root).unwrap();
     (root, vault)
 }

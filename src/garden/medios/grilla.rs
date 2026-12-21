@@ -145,7 +145,12 @@ mod imp_modelo {
             if filas.len() <= k {
                 filas.resize(k + 1, None);
             }
-            Some(filas[k].get_or_insert_with(|| Fila::new(n, 0)).clone().upcast())
+            Some(
+                filas[k]
+                    .get_or_insert_with(|| Fila::new(n, 0))
+                    .clone()
+                    .upcast(),
+            )
         }
     }
 }

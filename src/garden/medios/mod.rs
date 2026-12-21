@@ -892,12 +892,21 @@ impl Medios {
     /// Corre consultas típicas sobre la colección; `aplicar_consulta` imprime cada tiempo.
     pub fn medir_consultas(&self) {
         let original = self.0.consulta.borrow().clone();
-        let pasos: [(&str, fn(&mut Consulta)); 8] = [
-            ("pastilla Películas", |q| q.medio = Some(orbital_garden::Medio::Pelicula)),
-            ("pastilla Libros", |q| q.medio = Some(orbital_garden::Medio::Libro)),
+        type Paso = (&'static str, fn(&mut Consulta));
+        let pasos: [Paso; 8] = [
+            ("pastilla Películas", |q| {
+                q.medio = Some(orbital_garden::Medio::Pelicula)
+            }),
+            ("pastilla Libros", |q| {
+                q.medio = Some(orbital_garden::Medio::Libro)
+            }),
             ("pastilla Todo", |q| q.medio = None),
-            ("orden por título", |q| q.orden = orbital_garden::Orden::Titulo),
-            ("orden por puntuación", |q| q.orden = orbital_garden::Orden::Puntuacion),
+            ("orden por título", |q| {
+                q.orden = orbital_garden::Orden::Titulo
+            }),
+            ("orden por puntuación", |q| {
+                q.orden = orbital_garden::Orden::Puntuacion
+            }),
             ("desde 3 estrellas", |q| {
                 q.puntuacion_min = orbital_garden::Puntuacion::desde_medias(6)
             }),
