@@ -343,8 +343,8 @@ impl Coleccion {
         // Orden base (por título y ruta): las consultas parten de aquí. Se ordenan índices y
         // cada obra se mueve una sola vez (una obra pesa cientos de bytes).
         let mut orden: Vec<u32> = (0..obras.len() as u32).collect();
-        orden.sort_unstable_by(|a, b| {
-            let (a, b) = (&obras[*a as usize], &obras[*b as usize]);
+        ordenar_indices(&mut orden, &|a, b| {
+            let (a, b) = (&obras[a as usize], &obras[b as usize]);
             a.clave_orden
                 .cmp(&b.clave_orden)
                 .then_with(|| a.ruta.cmp(&b.ruta))
@@ -355,7 +355,9 @@ impl Coleccion {
             .filter_map(|n| viejas[*n as usize].take())
             .collect();
         let mut por_ruta: Vec<u32> = (0..obras.len() as u32).collect();
-        por_ruta.sort_unstable_by(|a, b| obras[*a as usize].ruta.cmp(&obras[*b as usize].ruta));
+        ordenar_indices(&mut por_ruta, &|a, b| {
+            obras[a as usize].ruta.cmp(&obras[b as usize].ruta)
+        });
         // Enlaces de las listas: por nombre de la nota (sin distinguir mayúsculas) o por ruta.
         if listas.iter().any(|l| !l.entradas.is_empty()) {
             let mut por_nombre: HashMap<String, u32> = HashMap::with_capacity(obras.len());
@@ -370,11 +372,22 @@ impl Coleccion {
                 }
             }
         }
-        listas.sort_by(|a, b| {
-            orbital_vault::orden::clave(&a.titulo)
-                .cmp(&orbital_vault::orden::clave(&b.titulo))
-                .then_with(|| a.ruta.cmp(&b.ruta))
+        let claves: Vec<String> = listas
+            .iter()
+            .map(|l| orbital_vault::orden::clave(&l.titulo))
+            .collect();
+        let mut orden: Vec<u32> = (0..listas.len() as u32).collect();
+        ordenar_indices(&mut orden, &|a, b| {
+            let (a, b) = (a as usize, b as usize);
+            claves[a]
+                .cmp(&claves[b])
+                .then_with(|| listas[a].ruta.cmp(&listas[b].ruta))
         });
+        let mut viejas: Vec<Option<Lista>> = listas.into_iter().map(Some).collect();
+        let listas: Vec<Lista> = orden
+            .iter()
+            .filter_map(|n| viejas[*n as usize].take())
+            .collect();
         Coleccion {
             obras,
             listas,
@@ -400,60 +413,37 @@ impl Coleccion {
         );
         // Las obras ya están por título y ruta: el desempate es el orden de los índices.
         let obras = &self.obras;
-        let sentido = |o: Ordering| if c.descendente { o.reverse() } else { o };
-        // Lo que falta (sin puntuar, sin año, sin fecha) va al final en los dos sentidos.
-        fn con_faltantes<T: Ord>(
-            a: Option<T>,
-            b: Option<T>,
-            s: impl Fn(Ordering) -> Ordering,
-        ) -> Ordering {
-            match (a, b) {
-                (Some(a), Some(b)) => s(a.cmp(&b)),
-                (Some(_), None) => Ordering::Less,
-                (None, Some(_)) => Ordering::Greater,
-                (None, None) => Ordering::Equal,
-            }
-        }
-        match c.orden {
+        let clave: fn(&Obra) -> Option<u32> = match c.orden {
             Orden::Titulo => {
                 if c.descendente {
-                    salida.sort_by(|a, b| {
-                        obras[*b as usize]
-                            .clave_orden
-                            .cmp(&obras[*a as usize].clave_orden)
-                            .then(a.cmp(b))
-                    });
+                    // Al revés por título y, a igual título, por ruta: se invierte el resultado
+                    // y después cada tramo de títulos iguales.
+                    salida.reverse();
+                    let mut k = 0;
+                    while k < salida.len() {
+                        let titulo = &obras[salida[k] as usize].clave_orden;
+                        let mut f = k + 1;
+                        while f < salida.len() && obras[salida[f] as usize].clave_orden == *titulo {
+                            f += 1;
+                        }
+                        salida[k..f].reverse();
+                        k = f;
+                    }
                 }
+                return;
             }
-            Orden::Anio => salida.sort_by(|a, b| {
-                con_faltantes(obras[*a as usize].anio, obras[*b as usize].anio, sentido)
-                    .then(a.cmp(b))
-            }),
-            Orden::Puntuacion => salida.sort_by(|a, b| {
-                con_faltantes(
-                    obras[*a as usize].puntuacion,
-                    obras[*b as usize].puntuacion,
-                    sentido,
-                )
-                .then(a.cmp(b))
-            }),
-            Orden::Agregada => salida.sort_by(|a, b| {
-                con_faltantes(
-                    obras[*a as usize].agregada,
-                    obras[*b as usize].agregada,
-                    sentido,
-                )
-                .then(a.cmp(b))
-            }),
-            Orden::Registro => salida.sort_by(|a, b| {
-                con_faltantes(
-                    obras[*a as usize].ultima_fecha(),
-                    obras[*b as usize].ultima_fecha(),
-                    sentido,
-                )
-                .then(a.cmp(b))
-            }),
-        }
+            Orden::Anio => |o| o.anio.map(u32::from),
+            Orden::Puntuacion => |o| o.puntuacion.map(|p| u32::from(p.medias())),
+            Orden::Agregada => |o| o.agregada.map(Fecha::clave),
+            Orden::Registro => |o| o.ultima_fecha().map(Fecha::clave),
+        };
+        // Lo que falta (sin puntuar, sin año, sin fecha) va al final en los dos sentidos.
+        let descendente = c.descendente;
+        ordenar_por_clave(salida, &|i| match clave(&obras[i as usize]) {
+            Some(v) if descendente => u32::MAX - 1 - v,
+            Some(v) => v,
+            None => u32::MAX,
+        });
     }
 
     /// Los registros del Diario, del más nuevo al más viejo, filtrados por tipo y por año.
@@ -475,7 +465,23 @@ impl Coleccion {
                 });
             }
         }
-        out.sort_by(|a, b| b.fecha.cmp(&a.fecha).then(a.obra.cmp(&b.obra)));
+        // Del más nuevo al más viejo y, el mismo día, por título: la fecha, la obra y «otra
+        // vez» en un entero (`obra` < 2³¹), y un solo orden de enteros.
+        let mut claves: Vec<u64> = out
+            .iter()
+            .map(|e| {
+                (u64::from(u32::MAX - e.fecha.clave()) << 32)
+                    | (u64::from(e.obra) << 1)
+                    | u64::from(e.otra_vez)
+            })
+            .collect();
+        claves.sort_unstable();
+        out.clear();
+        out.extend(claves.iter().map(|k| EntradaDiario {
+            obra: ((k >> 1) & 0x7fff_ffff) as u32,
+            fecha: Fecha::de_clave(u32::MAX - (k >> 32) as u32),
+            otra_vez: k & 1 == 1,
+        }));
         out
     }
 
@@ -486,8 +492,9 @@ impl Coleccion {
             .iter()
             .flat_map(|o| o.registros.iter().map(|f| f.anio))
             .collect();
-        a.sort_unstable_by(|x, y| y.cmp(x));
+        a.sort_unstable();
         a.dedup();
+        a.reverse();
         a
     }
 
@@ -499,12 +506,17 @@ impl Coleccion {
                 *c.entry(g).or_default() += 1;
             }
         }
-        let mut v: Vec<(Box<str>, u32)> = c.into_iter().map(|(g, n)| (g.into(), n)).collect();
-        v.sort_by(|a, b| {
+        let v: Vec<(&str, u32)> = c.into_iter().collect();
+        let mut orden: Vec<u32> = (0..v.len() as u32).collect();
+        ordenar_indices(&mut orden, &|a, b| {
+            let (a, b) = (&v[a as usize], &v[b as usize]);
             b.1.cmp(&a.1)
-                .then_with(|| orbital_vault::orden::comparar(&a.0, &b.0))
+                .then_with(|| orbital_vault::orden::comparar(a.0, b.0))
         });
-        v
+        orden
+            .iter()
+            .map(|k| (v[*k as usize].0.into(), v[*k as usize].1))
+            .collect()
     }
 
     /// Las décadas con obras, de la más nueva a la más vieja.
@@ -515,8 +527,9 @@ impl Coleccion {
             .filter_map(|o| o.anio)
             .map(|a| a / 10 * 10)
             .collect();
-        d.sort_unstable_by(|a, b| b.cmp(a));
+        d.sort_unstable();
         d.dedup();
+        d.reverse();
         d
     }
 
@@ -537,6 +550,26 @@ impl Coleccion {
             n[usize::from(o.medio.indice())] += 1;
         }
         n
+    }
+}
+
+/// Ordena índices con la comparación dada como `&dyn`: una sola copia del algoritmo de orden
+/// para todos los usos (cada cierre distinto en `sort_by` arma la suya, de 8 a 15 KiB).
+fn ordenar_indices(v: &mut [u32], cmp: &dyn Fn(u32, u32) -> Ordering) {
+    v.sort_unstable_by(|a, b| cmp(*a, *b));
+}
+
+/// Ordena índices por una clave entera y, a igual clave, por índice: clave e índice van en un
+/// `u64` y se ordenan enteros, sin comparar con cierres (más rápido y sin una copia del
+/// algoritmo por cada orden).
+fn ordenar_por_clave(v: &mut [u32], clave: &dyn Fn(u32) -> u32) {
+    let mut k: Vec<u64> = v
+        .iter()
+        .map(|i| (u64::from(clave(*i)) << 32) | u64::from(*i))
+        .collect();
+    k.sort_unstable();
+    for (d, s) in v.iter_mut().zip(&k) {
+        *d = *s as u32;
     }
 }
 
@@ -680,6 +713,89 @@ mod tests {
         let mut todas: Vec<Nota> = notas.iter().map(|(r, v)| (r, v.as_slice(), "")).collect();
         todas.push((&lr, &lv, lista));
         Coleccion::desde_notas(todas.into_iter(), 7)
+    }
+
+    /// El orden por claves enteras da lo mismo que comparar obra con obra (lo que falta al
+    /// final en los dos sentidos; a igual valor, por título y ruta), con títulos, años,
+    /// puntuaciones y fechas repetidos.
+    #[test]
+    fn orden_por_claves_igual_a_comparar() {
+        let mut notas = Vec::new();
+        let mut x = 7u32;
+        for i in 0..300u32 {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let mut extra = Vec::new();
+            if !x.is_multiple_of(5) {
+                extra.push(("anio", num(&(1990 + x % 7).to_string())));
+            }
+            if !x.is_multiple_of(3) {
+                extra.push((
+                    "puntuacion",
+                    num(&format!("{}", (x / 7 % 10 + 1) as f32 / 2.0)),
+                ));
+            }
+            if !x.is_multiple_of(4) {
+                extra.push((
+                    "agregada",
+                    V::Date(format!("2024-0{}-1{}", 1 + x % 3, x % 4)),
+                ));
+            }
+            if !x.is_multiple_of(6) {
+                extra.push((
+                    "registros",
+                    fechas(&[&format!("2025-1{}-0{}", x % 3, 1 + x % 5)]),
+                ));
+            }
+            // Títulos repetidos en distintas carpetas.
+            let (r, v) = obra(&format!("Obra {}", x % 40), "pelicula", &extra);
+            let r = RelPath::new(&format!("wiki/c{i}/{}", r.file_name())).unwrap();
+            notas.push((r, v));
+        }
+        let todas: Vec<Nota> = notas.iter().map(|(r, v)| (r, v.as_slice(), "")).collect();
+        let c = Coleccion::desde_notas(todas.into_iter(), 1);
+        fn faltantes<T: Ord>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
+            match (a, b) {
+                (Some(a), Some(b)) if desc => b.cmp(&a),
+                (Some(a), Some(b)) => a.cmp(&b),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            }
+        }
+        for orden in [
+            Orden::Titulo,
+            Orden::Anio,
+            Orden::Puntuacion,
+            Orden::Agregada,
+            Orden::Registro,
+        ] {
+            for descendente in [false, true] {
+                let q = Consulta {
+                    orden,
+                    descendente,
+                    ..Consulta::default()
+                };
+                let mut nuevo = Vec::new();
+                c.consultar(&q, &mut nuevo);
+                let mut viejo: Vec<u32> = (0..c.obras.len() as u32).collect();
+                let o = &c.obras;
+                viejo.sort_by(|a, b| {
+                    let (x, y) = (&o[*a as usize], &o[*b as usize]);
+                    match orden {
+                        Orden::Titulo if descendente => y.clave_orden.cmp(&x.clave_orden),
+                        Orden::Titulo => Ordering::Equal,
+                        Orden::Anio => faltantes(x.anio, y.anio, descendente),
+                        Orden::Puntuacion => faltantes(x.puntuacion, y.puntuacion, descendente),
+                        Orden::Agregada => faltantes(x.agregada, y.agregada, descendente),
+                        Orden::Registro => {
+                            faltantes(x.ultima_fecha(), y.ultima_fecha(), descendente)
+                        }
+                    }
+                    .then(a.cmp(b))
+                });
+                assert_eq!(nuevo, viejo, "{orden:?}, descendente: {descendente}");
+            }
+        }
     }
 
     fn titulos(c: &Coleccion, q: &Consulta) -> Vec<String> {

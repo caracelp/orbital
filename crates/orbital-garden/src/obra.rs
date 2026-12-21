@@ -586,8 +586,7 @@ impl Obra {
             Some(v) => fecha(v, &mut problemas).into_iter().collect(),
             None => Vec::new(),
         };
-        registros.sort_unstable_by(|a, b| b.cmp(a));
-        registros.dedup();
+        Fecha::del_mas_nuevo(&mut registros);
         let agregada = get(k::AGREGADA).and_then(|v| fecha(v, &mut problemas));
         let portada_escrita = get_texto(k::PORTADA);
         let portada = portada_escrita

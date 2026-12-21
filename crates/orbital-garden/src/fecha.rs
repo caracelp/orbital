@@ -56,6 +56,30 @@ impl Fecha {
     pub fn larga(self) -> String {
         format!("{} de {} de {}", self.dia, self.nombre_mes(), self.anio)
     }
+
+    /// Un entero con el mismo orden que la fecha (para ordenar enteros en lugar de fechas).
+    pub fn clave(self) -> u32 {
+        (u32::from(self.anio) << 9) | (u32::from(self.mes) << 5) | u32::from(self.dia)
+    }
+
+    /// La fecha de una [`Fecha::clave`].
+    pub fn de_clave(c: u32) -> Fecha {
+        Fecha {
+            anio: (c >> 9) as u16,
+            mes: ((c >> 5) & 0xf) as u8,
+            dia: (c & 0x1f) as u8,
+        }
+    }
+
+    /// Ordena del más nuevo al más viejo y quita las repetidas. Ordena las claves enteras: así
+    /// no hay una copia del algoritmo de orden para fechas.
+    pub fn del_mas_nuevo(v: &mut Vec<Fecha>) {
+        let mut c: Vec<u32> = v.iter().map(|f| f.clave()).collect();
+        c.sort_unstable();
+        c.dedup();
+        v.clear();
+        v.extend(c.iter().rev().map(|c| Fecha::de_clave(*c)));
+    }
 }
 
 impl fmt::Display for Fecha {
@@ -90,5 +114,23 @@ mod tests {
         assert_eq!(Fecha::leer("2026-13-01"), None);
         assert_eq!(Fecha::leer("ayer"), None);
         assert!(Fecha::leer("2024-01-02") < Fecha::leer("2024-10-01"));
+    }
+
+    #[test]
+    fn clave_y_orden() {
+        let f = |t| Fecha::leer(t).unwrap();
+        for t in ["2026-10-31", "0001-01-01", "9999-12-31", "2024-02-29"] {
+            assert_eq!(Fecha::de_clave(f(t).clave()), f(t));
+        }
+        assert!(f("2024-01-31").clave() < f("2024-02-01").clave());
+        assert!(f("2023-12-31").clave() < f("2024-01-01").clave());
+        let mut v = vec![
+            f("2024-01-02"),
+            f("2026-10-31"),
+            f("2024-01-02"),
+            f("1999-05-05"),
+        ];
+        Fecha::del_mas_nuevo(&mut v);
+        assert_eq!(v, [f("2026-10-31"), f("2024-01-02"), f("1999-05-05")]);
     }
 }

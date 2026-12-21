@@ -245,8 +245,7 @@ pub fn texto_nota(o: &ObraNueva, resena: &str, carpeta_medios: &str) -> String {
 /// `registros` en el orden del contrato: del más nuevo al más viejo, sin repetir.
 pub fn valor_registros(registros: &[Fecha]) -> PropValue {
     let mut r = registros.to_vec();
-    r.sort_unstable_by(|a, b| b.cmp(a));
-    r.dedup();
+    Fecha::del_mas_nuevo(&mut r);
     PropValue::List(
         r.into_iter()
             .map(|f| PropValue::Date(f.to_string()))
